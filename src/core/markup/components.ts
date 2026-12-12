@@ -179,7 +179,7 @@ export const COMPONENTS: ComponentDef[] = [
     name: "article",
     form: "container",
     description:
-      "只在文章里出现的内容：读文章时照常显示，演示模式和导出的视频里整段跳过。用来放视频里用不上、文章读者又需要的东西：带引用的依据说明、完整的代码附录、可运行的长代码、延伸阅读。放在一页的标题下面时，这一页在演示里就只剩动画，不会被拆出一张只有字的页。",
+      "只在文章里出现的内容：读文章时照常显示，演示模式里整段跳过。用来放演示里用不上、文章读者又需要的东西：带引用的依据说明、完整的代码附录、可运行的长代码、延伸阅读。放在一页的标题下面时，这一页在演示里就只剩动画，不会被拆出一张只有字的页。",
     example: ":::article\n:cite[官方文档把这一步写成默认流程]{b=k7f3q2x9}。完整代码附在文末。\n:::",
     params: z.object({}),
   },
@@ -187,7 +187,7 @@ export const COMPONENTS: ComponentDef[] = [
     name: "present",
     form: "container",
     description:
-      "在演示和视频里也要显示的文字。演示以图形为主：一节里有场景、图、表、代码这些图形时，普通段落只留在文章里，演示页只放图形；某句结论、某段说明想在演示里也出现，就包进 :::present。文章里照常显示，和别的段落一样。一节里没有任何图形时，演示照旧显示文字，不用加这个标记。",
+      "在演示里也要显示的文字。演示以图形为主：一节里有场景、图、表、代码这些图形时，普通段落只留在文章里，演示页只放图形；某句结论、某段说明想在演示里也出现，就包进 :::present。文章里照常显示，和别的段落一样。一节里没有任何图形时，演示照旧显示文字，不用加这个标记。",
     example: ":::present\n两条笔记在图里是挨着的一条路，不用再碰运气。\n:::",
     params: z.object({}),
   },
@@ -195,7 +195,7 @@ export const COMPONENTS: ComponentDef[] = [
     name: "notes",
     form: "container",
     hidden: true,
-    description: "已停用。讲稿归视频工坊，文章里不写；正文里写了的会在保存时去掉。",
+    description: "已停用。讲稿已不再支持，正文里写了的会在保存时去掉。",
     example: "",
     params: z.object({}),
   },
@@ -203,7 +203,7 @@ export const COMPONENTS: ComponentDef[] = [
     name: "code-steps",
     form: "container",
     description:
-      "代码一步一步演变，像幻灯片一样播放：每一步是一个代码块，代码块后面写这一步的讲解。切到下一步时，新加的行滑进来、删掉的行淡出去、没变的行平滑地挪到新位置，改动的行自动高亮（也可以在代码块后面写 {2-3} 指定高亮哪几行）。讲重构、讲一段代码是怎么一步步写出来的、讲新旧写法的区别时用。做成演示或者导出视频时，这是最适合的形式。每步的代码不超过 40 行，最多 12 步；每步只改一点，读者才跟得上。",
+      "代码一步一步演变，像幻灯片一样播放：每一步是一个代码块，代码块后面写这一步的讲解。切到下一步时，新加的行滑进来、删掉的行淡出去、没变的行平滑地挪到新位置，改动的行自动高亮（也可以在代码块后面写 {2-3} 指定高亮哪几行）。讲重构、讲一段代码是怎么一步步写出来的、讲新旧写法的区别时用。做成演示时，这是最适合的形式。每步的代码不超过 40 行，最多 12 步；每步只改一点，读者才跟得上。",
     example:
       ':::code-steps{title="从回调到 async/await"}\n```js\nfunction load(id, cb) {\n  db.get(id, (err, row) => {\n    if (err) return cb(err)\n    cb(null, row)\n  })\n}\n```\n最早的写法：结果通过回调传回来，错误要手动往外传。\n\n```js\nasync function load(id) {\n  const row = await db.get(id)\n  return row\n}\n```\n换成 async/await：读起来和同步代码一样，错误会自动抛出。\n:::',
     params: z.object({ title: z.string().optional() }),
@@ -249,7 +249,7 @@ export const COMPONENTS: ComponentDef[] = [
     description:
       "场景动画：用一段 JavaScript 摆出画面上的东西（方块、圆、文字、代码、箭头、边界框、媒体库里的图片，以及由代码算出来的任意线条和形状、坐标系和函数图像），再写若干步，每一步里让它们出现、移动、变色、变形、沿着线走、沿着连线发消息、推近镜头，配一句写给读者看的话。页面上是一个可以播放的动画：滚动到眼前自动播放，读者可以暂停、单步前进后退；演示模式里场景独占一页，每按一下方向键走一步。场景里还可以放读者能动手的东西：滑块（param）、能拖的点（handle）、点一下看说明（tip），读者一动，画面按新的数值重新算。讲一个系统怎么运转、几样东西之间怎么来回、一件事的结构是怎么一步步搭起来的时候用；讲数学和数据（函数图像、曲线怎么变、点怎么动）、带着读者看一张截图上的几个地方，也用它——这类内容用文字要写好几段，用动画读者一眼就明白。只是「谁到谁」的静态流程用 flow 就够了；讲算法用 algo 或 trace。可以调用的函数见下面的说明。",
     example:
-      ':::scene{title="页面和 Worker 之间怎么通信"}\n```js\nconst page = box("页面", { sub: "主线程", tone: "c2" })\nconst worker = box("Worker", { sub: "后台线程", tone: "c5" })\nrow([page, worker], { gap: 220 })\nconst ask = arrow(page, worker, { label: "postMessage", bend: -40 })\nconst answer = arrow(worker, page, { label: "结果", bend: -40 })\n\nstep("页面运行在主线程上，它一忙，界面就卡住。", () => {\n  say("先看页面自己。它只有一条主线程，画界面、响应点击、跑脚本，全挤在这一条上。")\n  show(page)\n})\nstep("所以把费时间的计算交给 Worker：一个独立的后台线程。", () => {\n  say("那重活怎么办？在旁边再开一条线程，这就是 Worker。")\n  show(worker, { from: "right" })\n})\nstep("两边不共享内存，只能互相发消息。页面把任务发过去。", () => {\n  say("不过这两条线程谁也碰不到谁的数据，想合作只能传话。你看，页面先把任务递过去。")\n  show(ask)\n  send(ask, { label: "任务" })\n  highlight(worker)\n})\nstep("Worker 算完，再把结果发回来。这期间页面一直能响应操作。", () => {\n  say("Worker 在那边慢慢算，算好了再把结果递回来。这段时间里，页面该点还能点，一点不卡。")\n  reset(worker)\n  show(answer)\n  send(answer, { label: "结果", tone: "c5" })\n  pulse(page)\n})\n```\n:::',
+      ':::scene{title="页面和 Worker 之间怎么通信"}\n```js\nconst page = box("页面", { sub: "主线程", tone: "c2" })\nconst worker = box("Worker", { sub: "后台线程", tone: "c5" })\nrow([page, worker], { gap: 220 })\nconst ask = arrow(page, worker, { label: "postMessage", bend: -40 })\nconst answer = arrow(worker, page, { label: "结果", bend: -40 })\n\nstep("页面运行在主线程上，它一忙，界面就卡住。", () => {\n  show(page)\n})\nstep("所以把费时间的计算交给 Worker：一个独立的后台线程。", () => {\n  show(worker, { from: "right" })\n})\nstep("两边不共享内存，只能互相发消息。页面把任务发过去。", () => {\n  show(ask)\n  send(ask, { label: "任务" })\n  highlight(worker)\n})\nstep("Worker 算完，再把结果发回来。这期间页面一直能响应操作。", () => {\n  reset(worker)\n  show(answer)\n  send(answer, { label: "结果", tone: "c5" })\n  pulse(page)\n})\n```\n:::',
     params: z.object({ title: z.string().optional(), ratio: z.enum(SCENE_RATIO_NAMES).default("16:9") }),
     details: () => SCENE_API_DOC,
   },

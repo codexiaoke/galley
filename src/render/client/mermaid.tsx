@@ -118,8 +118,8 @@ export function MermaidDiagram({ code, review = false }: { code: string; review?
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // 打印和离线视频都先准备所有页的图，不能等播放到这一页时才加载。
-    if (el.closest(".galley-present[data-print], .galley-present[data-offline]")) {
+    // 打印时先准备所有页的图，不能等翻到这一页时才加载。
+    if (el.closest(".galley-present[data-print]")) {
       const frame = requestAnimationFrame(() => setNear(true));
       return () => cancelAnimationFrame(frame);
     }

@@ -10,7 +10,7 @@ import { saveDocument } from "../services/documents";
 const SCENE = ':::scene{title="示意"}\n```js\nconst a = box("甲")\nstep("写给读者的。", () => {\n  say("讲的时候说的话。")\n  show(a)\n})\nstep("第二步。", () => { say(\'第二句\'); pulse(a) })\n```\n:::';
 const BODY = `## 一节\n\n正文提到 say("这不是讲稿") 也照常留着。\n\n:::notes\n这一页的讲稿。\n:::\n\n${SCENE}\n\n收尾一句。`;
 
-describe("讲稿归视频工坊：文章里不放讲稿", () => {
+describe("讲稿已不再支持：文章里不放讲稿", () => {
   it("摘掉 :::notes 和场景代码里的 say()，别的都不动", () => {
     const { body, removed } = removeNarration(BODY);
     expect(removed).toBe(3);
@@ -29,12 +29,12 @@ describe("讲稿归视频工坊：文章里不放讲稿", () => {
     agent = authenticateAgent(db, createAgent(db, OWNER, "Codex").token)!;
   });
 
-  it("保存时去掉讲稿并提醒一句，到工坊里写", async () => {
+  it("保存时去掉讲稿并提醒一句", async () => {
     await prepareBody(BODY);
     const cs = openChangeSet(db, agent, { kind: "article", title: "讲稿" });
     const saved = saveDocument(db, agent, { changeSetId: cs.id, kind: "article", slug: "narration", title: "讲稿", body: BODY });
     expect(saved.saved).toBe(true);
-    expect(saved.issues.map((issue) => issue.message).join()).toMatch(/3 处讲稿.*视频工坊/);
+    expect(saved.issues.map((issue) => issue.message).join()).toMatch(/3 处讲稿.*不再支持/);
     const row = db.$client.prepare("select body from document_revisions order by created_at desc limit 1").get() as { body: string };
     expect(row.body).toBe(removeNarration(BODY).body);
   });

@@ -30,14 +30,11 @@ export function CodeStepsPlayer({
   title,
   lang,
   steps,
-  texts = [],
   children,
 }: {
   title?: string;
   lang?: string;
   steps: CodeStep[];
-  /** 每一步讲解的纯文字：导出视频时当字幕 */
-  texts?: string[];
   children: ReactNode;
 }) {
   const notes = Children.toArray(children).filter(isValidElement);
@@ -101,7 +98,7 @@ export function CodeStepsPlayer({
     };
     el.addEventListener("galley-step", onStep);
     return () => el.removeEventListener("galley-step", onStep);
-  }, [index, last, steps, texts, rate]);
+  }, [index, last, steps, rate]);
 
   const current = new Set(step.lines.map((l) => l.key));
   const before = from === null ? null : steps[from];

@@ -382,8 +382,8 @@ step("出现。", () => { show(a); zoomTo(a); zoomOut() })`;
     const example = getComponent("scene")!.example;
     const [result] = Object.values(await runScenes(example));
     expect(parseMarkup(example).issues).toEqual([]);
-    // 例子里每一步都写了讲稿，而且没有一句是照抄文字的
+    // 讲稿已不再支持：例子里不写 say()
     if (!result.ok) throw new Error(result.error);
-    expect(result.scene.steps.every((s) => s.say && s.say !== s.text)).toBe(true);
+    expect(result.scene.steps.every((s) => s.say === undefined)).toBe(true);
   });
 });

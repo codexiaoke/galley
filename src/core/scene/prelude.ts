@@ -586,7 +586,7 @@ function step(note, fn) {
   if (s.say !== undefined) out.say = s.say;
   __steps.push(out);
 }
-/** 讲这一步时说的话。讲稿已经归视频工坊，保存时会从正文里去掉；这里只为了历史版本里留着的还能跑 */
+/** 讲这一步时说的话。讲稿已不再支持，保存时会从正文里去掉；这里只为了历史版本里留着的还能跑 */
 function say(words) {
   if (!__cur) __fail("say() 要写在 step(文字, () => { ... }) 的函数里面：它是讲这一步时说的话。");
   if (typeof words !== "string" || !words.trim()) __fail("say() 的括号里直接写讲这一步时说的话（一两句口语）。");

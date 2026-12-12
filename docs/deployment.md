@@ -5,11 +5,6 @@
 This page covers the **online blog**. Docker on the server is the only requirement. The short version
 is in the [README](../README.md#deploy-the-online-blog); this page has the details.
 
-**Studio runs on your own computer**, using the separate `compose.studio.yml` and `pnpm studio:docker up`.
-Neither `deploy.sh` nor `release.sh` deploys the video workshop to the blog server. See the
-[Studio guide](../integrations/video-studio/README.md) for local Docker, migration and backups, and
-[voice setup](../integrations/video-studio/voice-setup.md) for the host TTS service.
-
 ## Two ways to expose the site
 
 - **A port.** Leave the domain empty. Readers visit `http://server-address:port`. No HTTPS — fine for a
@@ -112,20 +107,15 @@ for dependency downloads if so.
 | `GALLEY_MAIL_FROM` | Optional. Sender address; defaults to the recipient |
 | `GALLEY_SECRET_KEY` | Optional. Key used to encrypt the SMTP password stored in the database. Generated into `.secret-key` in the data directory if unset |
 
-## Presenting and recording
+## Presenting
 
 Every article has a **Present** button next to its title (`/posts/<slug>/present`). The article becomes a
-full-screen deck: each second-level heading starts a slide, a lone `---` splits one, and `:::notes` under
-a heading becomes speaker notes. Arrow keys step forward — if a slide holds a code animation or an
-algorithm player, that plays through before the page turns. The control bar has autoplay and a speed
-setting from 0.75× to 2× that slows or speeds the in-slide animations too. Keys: `A` autoplay, `-` / `=`
-slower / faster, `F` full screen, `N` notes, `Esc` to leave.
-
-**Recording.** Press *Record* on the control bar, choose landscape or portrait, autoplay (with a speed)
-or manual paging, captions and microphone — then pick **this tab** in the browser's share dialog. Only
-the slide area is captured, and when the deck ends (or you press `Esc`) it saves an MP4. All of it
-happens in your browser: nothing is uploaded and the server does no work, so a small VPS is fine. Needs
-desktop Chrome or Edge; a bigger window gives a sharper video.
+full-screen deck: each second-level heading starts a slide and a lone `---` splits one. Arrow keys step
+forward — if a slide holds a code animation or an algorithm player, that plays through before the page
+turns. The control bar has autoplay and a speed setting from 0.75× to 2× that slows or speeds the
+in-slide animations too. Keys: `A` autoplay, `R` restart and autoplay, `-` / `=` slower / faster, `F`
+full screen, `Esc` to leave. Slides are landscape by default; add `?orientation=portrait` for a portrait
+deck. Phones and tablets follow how the device is held.
 
 **PDF.** Press *PDF* on the control bar. Every slide is laid out one after another and the print dialog
 opens: choose *Save as PDF*, margins *None*, and tick *Background graphics*. One PDF page per slide,

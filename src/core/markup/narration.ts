@@ -3,10 +3,10 @@ import { parseToTree } from "./parse";
 import { narrationCalls, stripNarration } from "../scene/shared";
 
 /**
- * 讲稿归视频工坊（见 docs/design-studio-split.md 的"讲稿归工坊"），文章里不再放讲稿。
+ * 讲稿已不再支持，文章里不放讲稿。
  *
  * 以前的文章用两样东西写讲稿：每页的 :::notes，场景代码里每一步的 say("……")。
- * 这里把它们从正文里摘掉：保存时用（摘掉后提醒一句，讲稿到工坊里写），拆演示页时也用（历史版本里还留着的不会显示出来）。
+ * 这里把它们从正文里摘掉：保存时用（摘掉后提醒一句），显示和拆演示页时也用（历史版本里还留着的不会显示出来）。
  * 别的地方提到 say 的不动：只摘 :::notes 容器和场景代码块里直接写着一句话的 say()。
  */
 export function removeNarration(body: string): { body: string; removed: number } {
@@ -44,4 +44,4 @@ type Position = { start: { offset?: number }; end: { offset?: number } };
 
 /** 保存时摘掉讲稿后给的提醒 */
 export const narrationRemovedMessage = (count: number) =>
-  `正文里的 ${count} 处讲稿（:::notes 或场景里的 say()）没有保存：讲稿归视频工坊，到工坊的项目里逐拍写。文章里只写给读者看的内容，场景每一步只写 step("画面上的一句话", …)。`;
+  `正文里的 ${count} 处讲稿（:::notes 或场景里的 say()）没有保存：讲稿已不再支持，保存时会去掉。文章里只写给读者看的内容，场景每一步只写 step("画面上的一句话", …)。`;

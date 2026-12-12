@@ -33,7 +33,6 @@ import { CopyButton } from "./client/copy";
 // 播放器按需加载，见 client/lazy.tsx
 import { AlgoPlayer, ChartView, CodeStepsPlayer, CodeRunner, Compare, CountUp, FlowView, MermaidDiagram, Quiz, RacePlayer, ScenePlayer, StepsController, Tabs, ZoomImage } from "./client/lazy";
 import { headingSlugger } from "./toc";
-import { proseGuideTargets } from "./guide-targets";
 
 /**
  * 把正文渲染成页面。只有已登记的标记和组件会被渲染成对应的界面，
@@ -236,10 +235,9 @@ function remarkGalley(options: { source: string }) {
           return Math.min(12000, Math.max(3200, 1800 + chars * 140));
         });
         d.children = notes.map((n) => ({ type: "galleyElement", children: n, data: { hName: "div", hProperties: { className: ["galley-codesteps-text"] } } }));
-        const texts = notes.map((n) => n.map((x) => toString(x as never)).join(" ").trim());
         d.data = {
           hName: "galley-code-steps",
-          hProperties: { attrs: JSON.stringify({ title: d.attributes?.title ?? "", texts, steps: steps.map((s, i) => ({ code: s.code, lang: s.lang, meta: s.meta, duration: durations[i] })) }) },
+          hProperties: { attrs: JSON.stringify({ title: d.attributes?.title ?? "", steps: steps.map((s, i) => ({ code: s.code, lang: s.lang, meta: s.meta, duration: durations[i] })) }) },
         };
         return;
       }
@@ -592,7 +590,7 @@ function Algo({ ctx, props }: { ctx: Ctx; props: ElementProps }) {
 
 /** 代码一步一步演变：每一步高亮好，算出每一行的身份，交给播放器。 */
 function CodeSteps({ props }: { props: ElementProps }) {
-  const { title, steps, texts } = attrsOf<{ title: string; texts: string[]; steps: { code: string; lang: string; meta: string; duration: number }[] }>(props);
+  const { title, steps } = attrsOf<{ title: string; steps: { code: string; lang: string; meta: string; duration: number }[] }>(props);
   const codeLines = steps.map((s) => s.code.replace(/\n$/, "").split("\n"));
   const { keys, changed } = lineIdentities(codeLines);
   const rendered = steps.map((s, i) => {
@@ -612,7 +610,7 @@ function CodeSteps({ props }: { props: ElementProps }) {
     };
   });
   return (
-    <CodeStepsPlayer title={title || undefined} lang={languageName(steps[0]?.lang)} steps={rendered} texts={texts}>
+    <CodeStepsPlayer title={title || undefined} lang={languageName(steps[0]?.lang)} steps={rendered}>
       {props.children}
     </CodeStepsPlayer>
   );
@@ -670,8 +668,7 @@ function Scene3DView({ctx, props}: {ctx: Ctx; props: ElementProps}) {
  * 读者的浏览器平时只拿到运行结果。场景里有读者能调的东西（滑块、能拖的点）时才把代码也给过去，
  * 读者一动就在后台线程的沙箱里重新运行。代码出错时读者什么都看不到，审阅预览里显示错误。
  *
- * 每一步有两句话：写给读者看的文字，和讲的时候说的话（讲稿）。讲稿只在演示里用，
- * 文章页面上先把它去掉再交给播放器，不会被送到读者的浏览器里。
+ * 讲稿（以前写在每一步的 say() 里）已经停用：历史版本里留着的先去掉再交给播放器，不会被送到读者的浏览器里。
  */
 function SceneView({ ctx, props }: { ctx: Ctx; props: ElementProps }) {
   const { id, title, code, ratio } = attrsOf<{ id: string; title: string; code: string; ratio: SceneRatio }>(props);
@@ -680,7 +677,7 @@ function SceneView({ ctx, props }: { ctx: Ctx; props: ElementProps }) {
     // 场景里有读者能调的东西时，把代码也交给播放器：读者一动，浏览器要带着新的数值重新运行。
     // 交出去的代码先摘掉讲稿；没有可调的东西时不交代码，读者的浏览器只拿到运行结果。
     const source = result.scene.params?.length ? stripNarration(code) : undefined;
-    return <ScenePlayer key={id} scene={withoutNarration(result.scene)} title={title || undefined} source={source} ratio={ratio} beat={id} />;
+    return <ScenePlayer key={id} scene={withoutNarration(result.scene)} title={title || undefined} source={source} ratio={ratio} />;
   }
   return ctx.review ? <p className="galley-trace-error">{result ? `场景代码出错，${result.error}` : "场景代码还没有运行。"}</p> : null;
 }
@@ -703,7 +700,6 @@ export function Markdown({
   scenes = {},
   scenes3d = {},
   terms = [],
-  guidePage,
 }: {
   body: string;
   blocks: Record<string, BlockView>;
@@ -718,7 +714,6 @@ export function Markdown({
   scenes3d?: Record<string, Scene3DResult>;
   /** 站点上的术语（见 core/services/knowledge.ts 的 listTerms）。给了才标，正文里每个术语只标第一次出现 */
   terms?: Term[];
-  guidePage?: number;
 }) {
   const ctx: Ctx = { blocks, posts, review, traces, scenes, scenes3d, terms: new Map(terms.map((t) => [t.id, t])) };
   const processor = unified()
@@ -727,12 +722,6 @@ export function Markdown({
     .use(remarkMath)
     .use(remarkDirective)
     .use(remarkGalley, { source: body })
-    .use(() => (tree: MdastRoot) => {
-      if (guidePage === undefined) return;
-      for (const { node, target } of proseGuideTargets(tree, guidePage, body)) {
-        node.data = { ...node.data, hProperties: { ...node.data?.hProperties, "data-galley-target": target.id } };
-      }
-    })
     .use(remarkTerms, { terms })
     .use(remarkRehype, {
       footnoteLabel: "注释",
@@ -762,7 +751,7 @@ export function Markdown({
     "galley-scene3d": (props: ElementProps) => <Scene3DView ctx={ctx} props={props} />,
     "galley-scene": (props: ElementProps) => <SceneView ctx={ctx} props={props} />,
     "galley-code-steps": (props: ElementProps) => <CodeSteps props={props} />,
-    // 讲稿只在演示模式和视频里用（见 render/slides.ts），文章里不显示
+    // 已停用的讲稿（:::notes）：保存时会去掉，历史版本里留着的也不显示
     "galley-notes": () => null,
     // 只在文章里出现的内容：演示切页时整段跳过（见 render/slides.ts），文章里照常显示
     "galley-article": (props: ElementProps) => <div className="galley-article-only">{props.children}</div>,

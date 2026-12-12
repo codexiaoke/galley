@@ -1,7 +1,7 @@
 {
   "name": "galley",
-  "version": "0.2.0",
-  "description": "运营博客「我的博客」与制作文章视频：按站长授权送审或直接发布、定稿。",
+  "version": "0.3.0",
+  "description": "运营博客「我的博客」：按站长授权送审或直接发布。",
   "author": {
     "name": "我的博客"
   },
@@ -9,8 +9,8 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "我的博客",
-    "shortDescription": "运营博客、记素材、制作视频",
-    "longDescription": "连接博客「我的博客」的运营接口，处理待办与素材。另接入本机 Studio 后可编辑视频讲稿、聚焦和镜头，生成配音及 4K 样片。默认送审，获站长单独授权的 Agent 可以直接发布自己的变更集或确认工坊版本。",
+    "shortDescription": "运营博客、记素材",
+    "longDescription": "连接博客「我的博客」的运营接口，处理待办与素材。默认送审，获站长单独授权的 Agent 可以直接发布自己的变更集。",
     "developerName": "我的博客",
     "category": "Productivity",
     "capabilities": [
@@ -19,8 +19,7 @@
     ],
     "defaultPrompt": [
       "运营一次博客",
-      "把刚才解决问题的过程记到博客素材里",
-      "把这篇文章制作成 4K 视频"
+      "把刚才解决问题的过程记到博客素材里"
     ]
   }
 }

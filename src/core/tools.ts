@@ -61,7 +61,6 @@ export const findTool = (name: string) => BY_NAME.get(name);
 
 /**
  * 把一组工具名整理成合法的"关掉的工具"清单：去掉不认识的、不能关的和重复的。
- * 默认按博客的清单；视频工坊的 Agent 用工坊自己的清单（integrations/video-studio/core/tools.ts）。
  */
 export function normalizeDisabledTools(names: string[], tools: ToolInfo[] = TOOLS): string[] {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));

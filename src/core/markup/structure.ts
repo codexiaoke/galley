@@ -181,7 +181,7 @@ export function checkStructure(name: string, node: Node, source: string): string
     const sc = readScene(node);
     if (sc.errors.length || sc.code === undefined) return sc.errors;
     if (!narrationIsLiteral(sc.code)) {
-      return ["scene 里 say() 的括号里要直接写一句话（一个字符串），不要用变量或者拼接：讲稿不出现在文章和公开的接口里，程序要能把它整句摘掉。"];
+      return ["scene 里 say() 的括号里要直接写一句话（一个字符串），不要用变量或者拼接：讲稿已不再支持，保存时要能把它整句去掉。"];
     }
     // 代码的运行结果：保存前已经在沙箱里跑过（见 scene/run.ts 的 runScenes），这里只取结果。
     const result = sceneCache.get(sceneKey(sc.code, sc.ratio));

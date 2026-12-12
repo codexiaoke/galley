@@ -240,7 +240,7 @@ export function saveDocument(db: Db, actor: Actor, input: SaveDocumentInput): Sa
 
   const tags = input.tags === undefined ? undefined : normalizeTags(input.tags);
   const series = input.series === undefined ? undefined : normalizeSeries(input.series);
-  // 讲稿归视频工坊：正文里的 :::notes 和场景里的 say() 不保存，提醒一句
+  // 讲稿已不再支持：正文里的 :::notes 和场景里的 say() 不保存，提醒一句
   const narration = removeNarration(input.body);
   input = { ...input, body: narration.body };
   const parsed = parseMarkup(input.body);
@@ -488,7 +488,7 @@ function assemble(
     slug: doc.slug,
     title: rev.title,
     summary: rev.summary,
-    // 讲稿归视频工坊：历史版本里还留着的 :::notes、say() 不拿去显示。所有显示的地方（文章、演示、预览）用的是同一份，场景的编号才对得上
+    // 讲稿已不再支持：历史版本里还留着的 :::notes、say() 不拿去显示。所有显示的地方（文章、演示、预览）用的是同一份，场景的编号才对得上
     body: removeNarration(rev.body).body,
     revNo: rev.revNo,
     category: category ?? null,

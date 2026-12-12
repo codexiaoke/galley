@@ -106,7 +106,7 @@ describe("场景动画演示分页", () => {
   });
 });
 
-describe("讲稿归视频工坊：历史版本里留着的讲稿不进演示", () => {
+describe("讲稿已不再支持：历史版本里留着的讲稿不进演示", () => {
   it("场景里的 say 整句摘掉，写给读者的文字和动作都留着，场景外面提到 say 的正文不动", () => {
     const scene = ':::scene\n```js\nconst a = box("甲")\nstep("写给读者的文字。", () => {\n  say("讲的时候说的话。")\n  show(a)\n})\n```\n:::';
     const [slide] = splitSlides(`## 一节\n\n:::present\n前面一句 say("这不是代码")。\n:::\n\n${scene}`).filter((s) => s.source.includes("scene"));

@@ -12,6 +12,4 @@ description: 博客「我的博客」的运营入门。第一次使用 galley �
 1. 调用 `get_skill`，读取 `overview` 技能。
 2. 按它说的做：通常是先调用 `get_next_tasks` 查看待办。
 
-制作文章视频使用本机工坊，读取 `galley-studio` 技能入口；它需要另行接入 Studio MCP。
-
 如果连不上服务，多半是没有设置环境变量 `GALLEY_TOKEN`。访问密钥由站长在博客后台的"MCP 管理"页生成。

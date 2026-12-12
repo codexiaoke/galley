@@ -12,10 +12,10 @@ export const SCENE3D_API_DOC = `
 - node(id,{kind:"model",src:"/media/模型.glb",animation:"片段名称"})。在后台媒体库或 upload_model 上传自包含 GLB，最大 10 MB。支持 GLB 自带材质、内嵌贴图和动画；animation 可省略。外部资源、Draco/KTX2 压缩资源暂不支持。资源地址必须完整写在代码中，不能拼接，否则无法追踪引用。
 - node("camera",{kind:"camera",position:[6,4,8],target:[0,1,0],fov:45})，有且只有一台相机。
 - node(id,{kind:"light",light:"hemisphere",color:"#ffffff",ground:"#223344",intensity:2})。light 还可 directional、point；定向光支持 target、shadowSpan；点光支持 distance。
-- shot("稳定编号","镜头名",4000,"画面说明") 定义时间轴。时间单位毫秒；镜头名、说明供工坊编辑，不叠加在画面上。讲稿仍在工坊撰写。
+- shot("稳定编号","镜头名",4000,"画面说明") 定义时间轴。时间单位毫秒；演示里一个镜头是一步。镜头名、说明只用来标记，不叠加在画面上。
 - track("物体编号","position",[[0,[0,0,0]],[4000,[4,0,0]]],"smooth")；插值 linear、smooth、step。属性包括 position、rotation、quaternion、scale、visible；相机 target；模型 animationTime（GLB 片段的毫秒位置）；材质 emissiveIntensity。
 - animate(function(t){return {物体编号:{position:[Math.sin(t/1000),0,0]}}}) 用纯时间函数写复杂联动，沙箱按 30fps 编译轨迹；只返回要变化的属性，每个属性只能有一条轨迹。关键帧适合简单运动，时间函数适合计算运动。
 
-编号使用英文字母开头，随后字母数字、下划线或短横线，最多 48 字符。上限：180 秒、32 镜头、4000 节点、256 几何体、128 材质、256 轨迹。动画不依赖累计运行状态，因此预览、后退和逐帧导出一致。
+编号使用英文字母开头，随后字母数字、下划线或短横线，最多 48 字符。上限：180 秒、32 镜头、4000 节点、256 几何体、128 材质、256 轨迹。动画不依赖累计运行状态，因此播放、后退和重播一致。
 保存前会检查语法、编号引用、父子循环、时间轴、资源存在性。
 `;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type SVGProps } from "react";
-import { isBlend, readingTime, sceneFrame, sceneTargetVisible, type FrameValue, type NodeFrame, type SceneFrame } from "@/core/scene/frame";
+import { isBlend, readingTime, sceneFrame, type FrameValue, type NodeFrame, type SceneFrame } from "@/core/scene/frame";
 import type { Scene, SceneNode, SceneParam, SceneRatio } from "@/core/scene/types";
 import { arrowHead, curveDirection, curvePath, curvePoint, linkCurve, mixPoints, parsePoints, shapePath, type Curve, type End } from "../scene-geometry";
 import { prefersReducedMotion, useInView, useVisible } from "./in-view";
@@ -15,7 +15,7 @@ import { SPEEDS, usePresentSpeed } from "./speed";
  *
  * 三种用法，一份数据：
  * - 文章里：第一次滚到眼前时自动播放，每一步的动画放完后停一会儿（按那句文字的字数），再走下一步；
- * - 演示里：由方向键一步一步推进（"galley-step" 事件），这一步的讲稿交给演示当字幕和提词；
+ * - 演示里：由方向键一步一步推进（"galley-step" 事件），自动播放时告诉演示这一步停多久；
  * - 打印、存成 PDF：直接显示最后的样子。
  *
  * 颜色都是主题变量的名字，画的时候才换成 var(--…)，所以换主题、换深色模式不用重新算。
@@ -133,14 +133,12 @@ type HandleParam = Extract<SceneParam, { kind: "handle" }>;
 
 function SceneSvg({
   scene,
-  beat,
   frame,
   label,
   onDrag,
   onTip,
 }: {
   scene: Scene;
-  beat?: string;
   frame: SceneFrame;
   label: string;
   /** 读者拖动了一个点：x、y 是舞台上的位置 */
@@ -391,7 +389,7 @@ function SceneSvg({
   return (
     <svg viewBox={`0 0 ${scene.w} ${scene.h}`} role="img" aria-label={label}>
       <g ref={cameraRef} transform={view}>
-        {ordered.map((node) => <g key={node.id} data-galley-target={beat ? `${beat}:${node.id}` : undefined} data-guide-kind={node.kind} data-guide-visible={sceneTargetVisible(frame[node.id]) ? "true" : "false"}>{draw(node)}</g>)}
+        {ordered.map((node) => <g key={node.id}>{draw(node)}</g>)}
         {/* 提示读者"这里能动"：能拖的点外面一圈会呼吸的环，带说明的东西右上角一个小圆点 */}
         {ordered.map((node) => {
           const f = frame[node.id];
@@ -419,15 +417,12 @@ export function ScenePlayer({
   title,
   source,
   ratio = "16:9",
-  beat,
 }: {
   scene: Scene;
   title?: string;
   /** 场景的代码（已经去掉讲稿）。场景里有读者能调的东西时才给：读者一动，要带着新的数值重新运行 */
   source?: string;
   ratio?: SceneRatio;
-  /** 这个场景在讲稿清单里的名字（它的指纹）。每一步的名字是 <它>.<第几步>，演示按这个名字找做视频的工具给的时长 */
-  beat?: string;
 }) {
   const ref = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -519,7 +514,7 @@ export function ScenePlayer({
     const el = ref.current;
     if (!el) return;
     const onStep = (e: Event) => {
-      const detail = (e as CustomEvent<{ dir: number; wait?: number; beat?: string; anim?: number }>).detail;
+      const detail = (e as CustomEvent<{ dir: number; wait?: number }>).detail;
       const next = index + (detail.dir > 0 ? 1 : -1);
       if (next < -1 || next > last) return;
       e.preventDefault();
@@ -528,8 +523,6 @@ export function ScenePlayer({
         const step = current.steps[next];
         // 动画放完，再留出读那句文字的时间
         detail.wait = (step.duration + readingTime(step.text)) / rate;
-        detail.beat = beat ? `${beat}.${next}` : undefined;
-        detail.anim = step.duration / rate;
         go(next, true);
       } else {
         go(next, false);
@@ -537,7 +530,7 @@ export function ScenePlayer({
     };
     el.addEventListener("galley-step", onStep);
     return () => el.removeEventListener("galley-step", onStep);
-  }, [index, last, current, rate, go, beat]);
+  }, [index, last, current, rate, go]);
 
   // 打印、存成 PDF：显示最后的样子
   useEffect(() => {
@@ -673,7 +666,7 @@ export function ScenePlayer({
         ))}
       </span>
       <div ref={stageRef} className="galley-scene-stage" onClick={(e) => e.target === e.currentTarget && setTip(null)}>
-        <SceneSvg scene={current} beat={beat} frame={frame} label={[title, note].filter(Boolean).join("：") || "场景动画"} onDrag={interactive ? onDrag : undefined} onTip={onTip} />
+        <SceneSvg scene={current} frame={frame} label={[title, note].filter(Boolean).join("：") || "场景动画"} onDrag={interactive ? onDrag : undefined} onTip={onTip} />
         {shownTip && (
           <p className="galley-scene-tipbox" data-below={shownTip.below || undefined} data-align={shownTip.align} style={{ left: `${shownTip.left}%`, top: `${shownTip.top}%` }} role="status">
             {shownTip.text}

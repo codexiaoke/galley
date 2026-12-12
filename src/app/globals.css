@@ -4418,9 +4418,6 @@ body {
 .galley-slide .galley-diagram-viewer:not([data-expanded]) .galley-diagram-expand {
   font-size: 18px;
 }
-.galley-present[data-recording] .galley-diagram-expand {
-  visibility: hidden;
-}
 
 /* ---- 代码一步一步演变 --------------------------------------------------------- */
 /* 每一行用 --i（第几行）定位，切换步骤时平滑地挪到新位置；新行从右边淡入，删掉的行原地淡出 */
@@ -4870,9 +4867,6 @@ body {
   left: 50%;
   transform-origin: center;
 }
-.galley-present[data-controlled] .galley-present-stage {
-  overflow: hidden;
-}
 .galley-present:not([data-print]) .galley-present-slides {
   position: absolute;
   inset: 0;
@@ -4979,36 +4973,16 @@ html[data-slide-turn="cover"][data-slide-dir="back"] {
     animation: none;
   }
 }
-/* ---- 受控播放的换页 ----
- * 视频工坊的预览和逐帧导出不用视图过渡：导出只按虚拟时钟定位舞台里的动画，拍不到浏览器在页面外层合成的过渡。
+/* ---- 三维页的换页 ----
+ * 进出全屏三维页不用视图过渡：三维画面是画布，拍下来的那一张跟不上。
  * 这时离开的那一页留在画面上退出、新的一页进来，用的是上面同一组动画；
- * 种类和方向写在两页的 data-turn、data-dir 上（见 present.tsx 的 turnTo）。
+ * 种类和方向写在两页的 data-turn、data-dir 上（见 present.tsx 的 turnTo），推近拉远的幅度见本文件末尾的 scene-enter、scene-exit。
  */
 .galley-slide[data-turn] {
   --turn-x: 0%;
   --turn-y: 0%;
   --turn-out-scale: 1;
   --turn-in-scale: 1;
-}
-.galley-slide[data-turn="within"][data-dir="forward"] {
-  --turn-y: 3.5%;
-}
-.galley-slide[data-turn="within"][data-dir="back"] {
-  --turn-y: -3.5%;
-}
-.galley-slide[data-turn="section"][data-dir="forward"] {
-  --turn-x: 7%;
-}
-.galley-slide[data-turn="section"][data-dir="back"] {
-  --turn-x: -7%;
-}
-.galley-slide[data-turn="cover"][data-dir="forward"] {
-  --turn-out-scale: 1.06;
-  --turn-in-scale: 0.95;
-}
-.galley-slide[data-turn="cover"][data-dir="back"] {
-  --turn-out-scale: 0.95;
-  --turn-in-scale: 1.06;
 }
 .galley-slide[data-turn][data-leaving] {
   animation: galley-turn-out 0.3s cubic-bezier(0.4, 0, 1, 1) both;
@@ -5159,40 +5133,6 @@ html[data-slide-turn="cover"][data-slide-dir="back"] {
   letter-spacing: 0.08em;
   color: var(--ink-faint);
 }
-/* 字幕：导出视频时显示讲稿 */
-.galley-present-caption {
-  position: absolute;
-  z-index: 6;
-  left: 0;
-  right: 0;
-  bottom: 40px;
-  width: fit-content;
-  max-width: 82%;
-  margin: 0 auto;
-  border-radius: 10px;
-  padding: 14px 28px;
-  background: color-mix(in srgb, var(--ink) 86%, transparent);
-  color: var(--paper);
-  font-family: var(--font-ui);
-  font-size: 30px;
-  line-height: 1.5;
-  text-align: center;
-  /* 排成两行时两行差不多长，不要第二行只剩一两个字 */
-  text-wrap: balance;
-  animation: galley-tab-in 0.4s var(--ease-out);
-}
-.galley-present[data-orientation="portrait"] .galley-present-caption {
-  bottom: 90px;
-  font-size: 36px;
-}
-/* 开着字幕时，页面内容给字幕让出位置：字幕压在画面上，两边都看不清。
-   横屏的字幕是一行（render/captions.ts 按一行的宽度分段），竖屏窄，留两行 */
-.galley-present[data-captions] .galley-slide:not(.galley-slide-cover):not([data-scene3d-slot]) {
-  padding-bottom: 140px;
-}
-.galley-present[data-captions][data-orientation="portrait"] .galley-slide:not(.galley-slide-cover):not([data-scene3d-slot]) {
-  padding-bottom: 260px;
-}
 .galley-present-progress {
   position: absolute;
   inset: auto 0 0 0;
@@ -5256,182 +5196,6 @@ html[data-slide-turn="cover"][data-slide-dir="back"] {
 .galley-slide-body .galley-prose {
   font-size: inherit;
   line-height: inherit;
-}
-
-/* 有字幕时，代码演变里的讲解已经在字幕里了，不再重复显示 */
-.galley-present[data-captions] .galley-codesteps-note {
-  display: none;
-}
-
-/* ---- 录制视频 -------------------------------------------------------------- */
-
-.galley-present-rec-button {
-  gap: 6px;
-  display: inline-flex !important;
-  color: var(--accent);
-}
-.galley-present-rec-button i {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--accent);
-}
-.galley-present-dialog {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 3;
-  width: min(480px, calc(100vw - 32px));
-  max-height: calc(100vh - 40px);
-  overflow: auto;
-  transform: translate(-50%, -50%);
-  border-radius: 14px;
-  padding: 22px 22px 18px;
-  background: var(--paper-raised);
-  box-shadow: 0 0 0 1px var(--rule), 0 24px 60px -20px rgba(0, 0, 0, 0.4);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  color: var(--ink);
-  animation: galley-tab-in 0.3s var(--ease-out);
-}
-.galley-present-dialog h2 {
-  margin-bottom: 14px;
-  font-size: 17px;
-  font-weight: 600;
-}
-.galley-present-choice {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 0 0 14px;
-  border: 0;
-  padding: 0;
-}
-.galley-present-choice legend {
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--ink-faint);
-}
-.galley-present-choice label {
-  display: grid;
-  gap: 2px;
-  border-radius: 10px;
-  padding: 10px 12px;
-  box-shadow: inset 0 0 0 1px var(--rule);
-  cursor: pointer;
-  transition: box-shadow 0.15s, background-color 0.15s;
-}
-.galley-present-choice label[data-on] {
-  background: color-mix(in srgb, var(--accent) 6%, var(--paper-raised));
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-.galley-present-choice input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.galley-present-choice b {
-  font-weight: 600;
-}
-.galley-present-choice span {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ink-faint);
-}
-.galley-present-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0;
-  cursor: pointer;
-}
-.galley-present-check input {
-  accent-color: var(--accent);
-  width: 15px;
-  height: 15px;
-}
-.galley-present-dialog-hint {
-  margin-top: 12px;
-  font-size: 12.5px;
-  line-height: 1.7;
-  color: var(--ink-soft);
-}
-.galley-present-dialog-warn {
-  margin-top: 10px;
-  border-radius: 8px;
-  padding: 8px 10px;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--accent);
-}
-.galley-present-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 18px;
-}
-.galley-present-dialog-actions button {
-  border-radius: 8px;
-  padding: 7px 14px;
-  box-shadow: inset 0 0 0 1px var(--rule);
-}
-.galley-present-dialog-actions .galley-present-primary {
-  background: var(--accent);
-  color: var(--paper);
-  box-shadow: none;
-}
-.galley-present-result {
-  width: min(640px, calc(100vw - 32px));
-}
-.galley-present-result video {
-  display: block;
-  width: 100%;
-  max-height: 50vh;
-  border-radius: 8px;
-  background: #000;
-}
-/* 录制时的提示条：在幻灯片下面，不在录制区域里 */
-.galley-present-recbar {
-  position: absolute;
-  inset: auto 0 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  border-top: 1px solid var(--rule);
-  background: var(--paper-raised);
-  font-family: var(--font-ui);
-  font-size: 13px;
-  color: var(--ink-soft);
-}
-.galley-present-recdot {
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  background: #d43b2a;
-  animation: galley-recdot 1.2s ease-in-out infinite;
-}
-@keyframes galley-recdot {
-  50% {
-    opacity: 0.3;
-  }
-}
-.galley-present-rechint {
-  color: var(--ink-faint);
-}
-.galley-present-recbar button {
-  border-radius: 999px;
-  padding: 4px 12px;
-  background: var(--ink);
-  color: var(--paper);
-  font-size: 12px;
-}
-.galley-present[data-recording] {
-  cursor: none;
-}
-.galley-present[data-recording] .galley-present-recbar {
-  cursor: default;
 }
 
 /* 幻灯片里的分步讲解：不靠滚动，所有步骤排在一起，当前这步高亮 */
@@ -5506,38 +5270,6 @@ html[data-slide-turn="cover"][data-slide-dir="back"] {
 }
 .galley-present-bar .galley-present-speed button:disabled {
   opacity: 0.3;
-}
-/* 录制对话框里选速度 */
-.galley-present-speeds {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 12px;
-  border: 0;
-  padding: 0;
-}
-.galley-present-speeds legend {
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--ink-faint);
-}
-.galley-present-speeds button {
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  box-shadow: inset 0 0 0 1px var(--rule);
-}
-.galley-present-speeds button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--paper);
-  box-shadow: none;
-}
-.galley-present-speeds span {
-  margin-left: 4px;
-  font-size: 12px;
-  color: var(--ink-faint);
 }
 /* 横屏幻灯片里的算法动画：左边是画面、说明和控制条，右边是代码和变量，整体矮一半 */
 .galley-present[data-orientation="landscape"] .galley-slide .galley-algo:not(.galley-race) {
@@ -5616,7 +5348,6 @@ html[data-slide-turn="cover"][data-slide-dir="back"] {
 .galley-scene3d canvas { display: block; width: 100%; height: 100%; }
 .galley-scene3d [role="alert"] { position: absolute; inset: 40% 10% auto; color: var(--ink); background: var(--paper); padding: 1em; }
 .galley-scene3d-film.galley-present-stage { position: fixed; inset: 0; z-index: 1000; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; transform: none; aspect-ratio: auto; }
-.galley-scene3d-film > .galley-present-caption { display: none !important; }
 body:has(.galley-scene3d-film) { overflow: hidden; }
 .galley-slide .galley-scene3d { width: 100%; height: 100%; margin: 0; }
 

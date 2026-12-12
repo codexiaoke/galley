@@ -30,7 +30,7 @@ export function rememberScene(key: string, result: SceneResult) {
 }
 
 /**
- * 讲稿（以前写在每一步的 say 里）归视频工坊，文章里不再放。保存时会把 say() 摘掉（core/markup/narration.ts），
+ * 讲稿（以前写在每一步的 say 里）已不再支持，文章里不再放。保存时会把 say() 摘掉（core/markup/narration.ts），
  * 下面几个函数管这件事；历史版本里还留着的，显示时也不带出去。
  */
 

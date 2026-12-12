@@ -3,8 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Markdown } from "../Markdown";
 import { extractToc } from "../toc";
-import { presentationBeats } from "../beats";
-import { splitSlides } from "../slides";
 
 const render = (body: string) => renderToStaticMarkup(createElement(Markdown, { body, blocks: {} }));
 
@@ -42,15 +40,6 @@ vi.mock("../client/lazy", async () => ({
 const renderAll = async (body: string) => render(body);
 
 describe("正文渲染", () => {
-  it("拍点清单的正文目标都有准确渲染锚点，历史版本里的讲稿不列为目标", () => {
-    const body = "## 页面标题\n\n解释 **线程**。\n\n- 第一项\n- 第二项\n\n:::notes\n这里是私有讲稿\n:::";
-    const page = presentationBeats(body, {})[1];
-    const html = renderToStaticMarkup(createElement(Markdown, { body: splitSlides(body)[0].source, blocks: {}, guidePage: 1 }));
-    expect(page.targets).toHaveLength(4);
-    for (const target of page.targets!) expect(html).toContain(`data-galley-target="${target.id}"`);
-    expect(page.targets?.some((target) => target.label.includes("私有讲稿"))).toBe(false);
-    expect(render(body)).not.toContain("data-galley-target");
-  });
   it(":::article 的内容在文章里照常显示", () => {
     const html = render("## 依据\n\n:::article\n只在文章里出现的一段。\n:::");
     expect(html).toContain("galley-article-only");
@@ -153,7 +142,7 @@ describe("可以运行的代码块", () => {
 });
 
 describe("演示页里没有讲稿", () => {
-  it("讲稿归视频工坊：历史版本里留着的 :::notes 和场景里的 say 都不进演示页", async () => {
+  it("讲稿已停用：历史版本里留着的 :::notes 和场景里的 say 都不进演示页", async () => {
     const { presentSlides } = await import("../present-slides");
     const { runScenes } = await import("@/core/scene/run");
     const { removeNarration } = await import("@/core/markup/narration");
@@ -188,7 +177,7 @@ describe("场景动画", () => {
     expect(html).not.toContain("const a = box");
   });
 
-  it("讲稿不送到文章页面上，只有演示里才带", async () => {
+  it("历史版本里的讲稿不送到读者的浏览器里", async () => {
     const spoken = ':::scene\n```js\nconst a = box("页面")\nstep("写给读者的文字。", () => { say("讲的时候说的话。"); show(a) })\n```\n:::';
     const { runScenes } = await import("@/core/scene/run");
     const scenes = await runScenes(spoken);

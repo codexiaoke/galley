@@ -13,8 +13,7 @@ import { removeNarration } from "@/core/markup/narration";
  * - 演示以图形为主：一节里有图形（场景、图、表、代码、组件、单独成段的图片、公式）时，
  *   普通段落、列表、引用留在文章里，演示页只放图形；要在演示里也显示的文字包进 :::present。
  *   一节里没有任何图形时照旧显示文字，不会剩下一张只有标题的页。
- * 讲稿归视频工坊：历史版本里还留着的 :::notes 和场景里的 say() 先摘掉（core/markup/narration.ts）
- * （演讲者视图里显示，导出视频时当成字幕的内容）。
+ * 讲稿已不再支持：历史版本里还留着的 :::notes 和场景里的 say() 先摘掉（core/markup/narration.ts）。
  */
 export type Slide = { title?: string; section?: string; source: string };
 
@@ -33,7 +32,7 @@ export function splitSlides(source: string): Slide[] {
     if (current.parts.length && !(current.headingOnly && current.parts.length === 1)) slides.push(current);
   };
   for (const node of top) {
-    // :::article 只在文章里出现，演示和视频里整段跳过
+    // :::article 只在文章里出现，演示里整段跳过
     if (node.type === "containerDirective" && node.name === "article") continue;
     if (node.type === "thematicBreak") {
       flush();

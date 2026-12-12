@@ -6,9 +6,8 @@ import { loadPublishedDocument } from "../../../data";
  *
  * 做这个接口是为了别的工具能拿到拆页的结果：拆页规则（每个二级标题一页、`---` 分页、
  * 一个大块一页）只在 Galley 这边，外部工具自己重写一份迟早会和这里跑偏。
- * 返回的东西刻意只有序号、标题和这一页的正文：讲稿、配音、视频都不是 Galley 的事。
- *
- * 讲稿归视频工坊，文章里没有讲稿（历史版本里还留着的，读出来时已经摘掉）。
+ * 返回的东西刻意只有序号、标题和这一页的正文。
+ * 文章里没有讲稿（历史版本里还留着的，读出来时已经摘掉）。
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

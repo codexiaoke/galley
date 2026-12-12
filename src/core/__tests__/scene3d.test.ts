@@ -6,8 +6,6 @@ import { scene3dFrame } from "../scene3d/frame";
 import { scene3dKey } from "../scene3d/shared";
 import { scene3dAssets } from "../scene3d/schema";
 import { parseMarkup } from "../markup/parse";
-import { presentationBeats } from "../../render/beats";
-import { structureFingerprint } from "../presentation-version";
 import { validateGlb } from "../scene3d/glb";
 import { readImmersiveScene3D, readScene3DSlide } from "../../render/scene3d-source";
 import { splitSlides } from "../../render/slides";
@@ -28,9 +26,7 @@ describe("内容驱动三维",()=>{
     expect(turnKind(modes, 2, 3)).toBe("scene-exit");
     expect(turnKind(modes, 3, 2)).toBe("scene-enter");
     expect(turnKind(modes, 2, 1)).toBe("scene-exit");
-    const beats = presentationBeats(source, {}, scenes);
-    expect(beats.map((beat) => beat.kind)).toEqual(["cover", "page", "page", "step", "page", "ending"]);
-    expect(beats.filter((beat) => beat.kind === "step")[0]).toMatchObject({ page: 2, minMs: 4000 });
+    expect(modes[1].scene3d?.scene.shots).toMatchObject([{ duration: 4000 }]);
     expect(readImmersiveScene3D(body(BASIC), scenes)?.scene.shots).toHaveLength(1);
   });
   it("从内容生成任意布局；正放、回退、重播使用绝对时间",async()=>{
@@ -55,11 +51,7 @@ describe("内容驱动三维",()=>{
     await runScenes3D(source);
     expect(parseMarkup(source).issues.some((i)=>i.message.includes("不能拼接"))).toBe(true);
   });
-  it("改内容会更新工坊结构指纹；稳定镜头编号仍能对应讲稿",async()=>{
-    const first=body(BASIC),second=body(BASIC.replace('#aabbcc','#ff8844'));
-    const a=presentationBeats(first,{},await runScenes3D(first)),b=presentationBeats(second,{},await runScenes3D(second));
-    expect(a).toHaveLength(1);expect(a[0].kind).toBe("step");expect(a[0].targets).toEqual([]);
-    expect(a[0].anchor).toBe(b[0].anchor);expect(structureFingerprint(a)).not.toBe(structureFingerprint(b));
+  it("改场景代码会换掉缓存键",()=>{
     expect(scene3dKey(BASIC)).not.toBe(scene3dKey(BASIC+' '));
   });
   it("物理材质保留贴图与涂层参数，拒绝错误组合和越界倒角",async()=>{
@@ -77,7 +69,7 @@ describe("内容驱动三维",()=>{
     const source = readFileSync("examples/scenes/hybrid.md", "utf8");
     const scenes = await runScenes3D(source);
     expect(splitSlides(source).map((page) => !!readScene3DSlide(page.source, scenes))).toEqual([false, true, false]);
-    expect(presentationBeats(source, {}, scenes).filter((beat) => beat.kind === "step")).toHaveLength(3);
+    expect(splitSlides(source).flatMap((page) => readScene3DSlide(page.source, scenes)?.scene.shots ?? [])).toHaveLength(3);
   });
 });
 
