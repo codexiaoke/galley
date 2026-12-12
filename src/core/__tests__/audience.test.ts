@@ -9,7 +9,7 @@ import { authenticateAgent, createAgent } from "../services/agents";
 import { dayKey, operationStats, readerStats, recordPageView, topPages, topReferrers, visitTrend } from "../services/analytics";
 import { createBlock } from "../services/blocks";
 import { decideChangeSet, openChangeSet, submitChangeSet } from "../services/changeSets";
-import { createDocumentAsOwner, getPublishedDocument, listPublished, publishedSlugExists, saveDocument } from "../services/documents";
+import { createDocumentAsOwner, deleteDocument, getPublishedDocument, listPublished, publishedSlugExists, saveDocument, setDocumentPublished } from "../services/documents";
 import { countNewMessages, deleteMessage, listMessages, setMessageStatus, submitMessage } from "../services/messages";
 import { searchPublished } from "../services/search";
 import { claimTopic, createTopic } from "../services/topics";
@@ -229,7 +229,7 @@ describe("访问统计", () => {
 });
 
 describe("Agent 运营数据", () => {
-  it("一次通过和被打回过的分开统计；选题耗时只算已经写完的", () => {
+  it("一次通过和打回后通过分开统计，删除文章不影响审阅统计，选题耗时只算已经写完的", () => {
     publish("first-pass", "一次通过", "正文。");
 
     const topic = createTopic(db, OWNER, { title: "一个选题" });
@@ -248,6 +248,10 @@ describe("Agent 运营数据", () => {
     expect(stats.weekly.at(-1)!.published).toBe(2);
     expect(stats.topics.finished).toBe(1);
     expect(stats.topics.averageLeadDays).toBeGreaterThanOrEqual(0);
+
+    setDocumentPublished(db, OWNER, saved.documentId, false);
+    deleteDocument(db, OWNER, saved.documentId);
+    expect(operationStats(db, 4).review).toEqual(stats.review);
   });
 
   it("没有数据时不报错", () => {

@@ -1,5 +1,5 @@
 import { narrationRemovedMessage, removeNarration } from "../markup/narration";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { actorColumns, type Actor } from "../actor";
 import type { Db } from "../db/client";
 import {
@@ -19,8 +19,9 @@ import { parseMarkup, type MarkupIssue, type ParsedPostRef, type ParsedRef } fro
 import { assertAgentPermission } from "./agents";
 import { getBlockView, getBlockViewAtRevision, type BlockView } from "./blocks";
 import { findCategoryBySlug, listCategories } from "./categories";
-import { applyOwnerChange, assertNotLockedElsewhere, requireEditable } from "./changeSets";
+import { activeDocumentDraft, applyOwnerChange, assertNotLockedElsewhere, assertPublishableRefs, requireEditable } from "./changeSets";
 import { checkImages } from "./media";
+import { getSiteSettings } from "./settings";
 import { normalizeTags, sameTag } from "../tags";
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -677,7 +678,7 @@ export function listStaleCitations(db: Db): StaleCitation[] {
       .select({ documentId: documentRevisions.documentId, changeSetId: changeSets.id, status: changeSets.status })
       .from(documentRevisions)
       .innerJoin(changeSets, eq(documentRevisions.changeSetId, changeSets.id))
-      .where(and(eq(documentRevisions.state, "draft"), inArray(changeSets.status, ["open", "in_review", "rejected"])))
+      .where(activeDocumentDraft)
       .all()
       .map((r) => [r.documentId, { changeSetId: r.changeSetId, status: r.status as string }]),
   );
@@ -734,12 +735,62 @@ export function listDocuments(db: Db) {
 
 /** 下线或重新上线一篇已有批准版本的文档。 */
 export function setDocumentPublished(db: Db, actor: Actor, documentId: string, published: boolean) {
-  assertAgentPermission(db, actor, "canPublish");
-  const doc = db.select().from(documents).where(eq(documents.id, documentId)).get();
-  if (!doc) throw notFound("文档不存在。");
-  if (!doc.currentRevisionId) throw conflict("这篇文档还没有批准过的版本，不能上线。请先在看板上批准它。");
-  db.update(documents).set({ status: published ? "published" : "unpublished" }).where(eq(documents.id, documentId)).run();
-  return { slug: doc.slug };
+  return db.transaction((tx) => {
+    assertAgentPermission(tx, actor, "canPublish");
+    const doc = tx
+      .select({ slug: documents.slug, revision: { id: documentRevisions.id, title: documentRevisions.title } })
+      .from(documents)
+      .leftJoin(documentRevisions, eq(documents.currentRevisionId, documentRevisions.id))
+      .where(eq(documents.id, documentId))
+      .get();
+    if (!doc) throw notFound("文档不存在。");
+    if (!doc.revision) throw conflict("这篇文档还没有批准过的版本，不能上线。请先在看板上批准它。");
+    if (published) assertPublishableRefs(tx, doc.revision);
+    tx.update(documents).set({ status: published ? "published" : "unpublished" }).where(eq(documents.id, documentId)).run();
+    return { slug: doc.slug };
+  });
+}
+
+function documentPath(doc: { kind: DocumentKind; slug: string }) {
+  return doc.kind === "article" ? `/posts/${doc.slug}` : `/${doc.slug}`;
+}
+
+/** 卡片和普通链接保存在正文里。下线文档的当前版本也可能重新上线。 */
+function assertNotReferenced(db: Pick<Db, "select">, target: typeof documents.$inferSelect) {
+  const revisions = db
+    .select({ kind: documents.kind, slug: documents.slug, title: documentRevisions.title, body: documentRevisions.body })
+    .from(documentRevisions)
+    .innerJoin(documents, eq(documentRevisions.documentId, documents.id))
+    .leftJoin(changeSets, eq(documentRevisions.changeSetId, changeSets.id))
+    .where(and(ne(documents.id, target.id), or(eq(documentRevisions.id, documents.currentRevisionId), activeDocumentDraft)))
+    .orderBy(documents.slug, documentRevisions.revNo)
+    .all();
+  const path = documentPath(target);
+  const paths = new Set([path]);
+  if (target.kind === "article") {
+    for (const suffix of ["history", "present", "present.json", "opengraph-image"]) paths.add(`${path}/${suffix}`);
+  }
+  // 未配置站点地址时也要能按来源文档的路径解析相对链接。
+  const origin = getSiteSettings(db).url || "https://galley.invalid";
+  const affected = new Map<string, string>();
+  for (const source of revisions) {
+    if (affected.has(source.slug)) continue;
+    // 跳过无关正文。网址别名也可能经过 URL 编码、字符实体或 Markdown 转义。
+    if (!source.body.includes(target.slug) && !/[%&\\]/.test(source.body)) continue;
+    const { posts, links } = parseMarkup(removeNarration(source.body).body);
+    const card = target.kind === "article" && posts.some((post) => post.slug === target.slug);
+    const base = origin + documentPath(source);
+    const linked = links.some((href) => {
+      try {
+        const url = new URL(href, base);
+        return url.origin === origin && paths.has(decodeURI(url.pathname).replace(/\/$/, ""));
+      } catch {
+        return false;
+      }
+    });
+    if (card || linked) affected.set(source.slug, `「${source.title}」（${source.slug}）`);
+  }
+  if (affected.size) throw conflict(`${[...affected.values()].join("、")} 仍引用这篇文档，请先移除这些引用再删除。`);
 }
 
 /** 永久删除文章或页面。选题关联的是变更集，保留变更集及其选题、知识块和其他文档。 */
@@ -750,6 +801,7 @@ export function deleteDocument(db: Db, actor: Actor, documentId: string) {
     if (!doc) throw notFound("文档不存在。");
     if (doc.status === "published") throw conflict("这篇文档已上线，请先下线再删除。");
     assertNotLockedElsewhere(tx, null, { documentId });
+    assertNotReferenced(tx, doc);
 
     const belongsToDocument = eq(documentRevisions.documentId, documentId);
     const revisionIds = tx.select({ id: documentRevisions.id }).from(documentRevisions).where(belongsToDocument);

@@ -38,7 +38,7 @@ export type ParsedImage = { name: string; line?: number };
 /** 正文里对站内另一篇文章的引用（文章卡片）。 */
 export type ParsedPostRef = { slug: string; line?: number };
 
-export type ParsedMarkup = { refs: ParsedRef[]; images: ParsedImage[]; posts: ParsedPostRef[]; issues: MarkupIssue[] };
+export type ParsedMarkup = { refs: ParsedRef[]; images: ParsedImage[]; posts: ParsedPostRef[]; links: string[]; issues: MarkupIssue[] };
 
 /** 媒体库里图片的地址：/media/ 加上程序生成的文件名。 */
 export const MEDIA_URL_PATTERN = /^\/media\/([a-z0-9]+\.[a-z0-9]+)$/;
@@ -84,6 +84,9 @@ export function parseMarkup(body: string): ParsedMarkup {
   const refs: ParsedRef[] = [];
   const images: ParsedImage[] = [];
   const posts: ParsedPostRef[] = [];
+  const links: string[] = [];
+  const definitions = new Map<string, string>();
+  const linkReferences = new Set<string>();
   const issues: MarkupIssue[] = [];
   let ordinal = 0;
 
@@ -190,6 +193,9 @@ export function parseMarkup(body: string): ParsedMarkup {
   // 注意：访问函数不能有返回值，unist-util-visit 会把返回的数字当作"跳到第几个子节点"。
   visit(parseToTree(body), (node, _index, parent) => {
     if (isDirective(node)) handle(node as unknown as DirectiveNode, parent as unknown as DirectiveNode | undefined);
+    if (node.type === "link") links.push(node.url);
+    if (node.type === "linkReference") linkReferences.add(node.identifier);
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
     if (node.type === "math" || node.type === "inlineMath") {
       // 公式在保存时就渲染一遍，写错的地方直接告诉作者，不要等到页面上显示成红字。
       try {
@@ -224,5 +230,10 @@ export function parseMarkup(body: string): ParsedMarkup {
     }
   });
 
-  return { refs, images, posts, issues };
+  // 引用式链接的定义可以写在正文末尾，只计入实际用到的链接。
+  for (const id of linkReferences) {
+    const url = definitions.get(id);
+    if (url) links.push(url);
+  }
+  return { refs, images, posts, links, issues };
 }

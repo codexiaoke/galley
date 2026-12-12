@@ -49,7 +49,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
 
 const KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof SiteSettings)[];
 
-export function getSiteSettings(db: Db): SiteSettings {
+export function getSiteSettings(db: Pick<Db, "select">): SiteSettings {
   const stored = new Map(db.select().from(settings).all().map((row) => [row.key, row.value]));
   const result = { ...DEFAULT_SETTINGS };
   for (const key of KEYS) (result as Record<string, string>)[key] = stored.get(key) ?? DEFAULT_SETTINGS[key];

@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { OWNER, type Actor } from "../actor";
 import { openDb, type Db } from "../db/client";
 import { GalleyError } from "../errors";
-import { authenticateAgent, createAgent, regenerateAgentToken } from "../services/agents";
+import { authenticateAgent, createAgent, regenerateAgentToken, setAgentCanPublish } from "../services/agents";
 import {
   blockImpact,
   createBlock,
+  editBlockAsOwner,
   getBlockView,
   markBlockStale,
   proposeBlockUpdate,
@@ -27,7 +28,7 @@ import { getNextTasks } from "../services/tasks";
 import { claimTopic, createTopic, decideTopic, listTopics } from "../services/topics";
 
 let db: Db;
-let agent: Actor;
+let agent: Extract<Actor, { kind: "agent" }>;
 
 const SOURCE = [{ url: "https://example.com/source", title: "来源" }];
 
@@ -264,6 +265,26 @@ describe("私密内容", () => {
 
     expectError(() => decideChangeSet(db, OWNER, cs.id, "approve"), "invalid", /私密知识块/);
     expect(getPublishedDocument(db, "race")).toBeUndefined();
+  });
+
+  it("下线后嵌入的知识块改为私密，站长和已授权的 Agent 都不能重新上线", () => {
+    const source = publishFact("公开依据", "这条保持公开。");
+    const blockId = publishFact("嵌入内容", "公开版本。");
+    const id = publishArticle("embed", `:cite[依据]{b=${source}}\n\n::block{id=${blockId}}`);
+    setAgentCanPublish(db, OWNER, agent.id, true);
+    setDocumentPublished(db, OWNER, id, false);
+    setBlockVisibility(db, OWNER, blockId, "private");
+    editBlockAsOwner(db, OWNER, { blockId, body: "私密版本。" });
+
+    for (const actor of [agent, OWNER]) {
+      expectError(() => setDocumentPublished(db, actor, id, true), "invalid", new RegExp(`私密知识块.*${blockId}`));
+      expect(listDocuments(db)[0].status).toBe("unpublished");
+      expect(getPublishedDocument(db, "embed")).toBeUndefined();
+    }
+
+    setBlockVisibility(db, OWNER, blockId, "public");
+    setDocumentPublished(db, agent, id, true);
+    expect(getPublishedDocument(db, "embed")?.blocks[blockId].body).toBe("私密版本。");
   });
 });
 

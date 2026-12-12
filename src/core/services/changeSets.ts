@@ -23,6 +23,7 @@ export type ChangeSet = typeof changeSets.$inferSelect;
 
 /** 这些状态下的变更集仍然占用着它修改的对象。 */
 const ACTIVE: ChangeSetStatus[] = ["open", "in_review", "rejected"];
+export const activeDocumentDraft = and(eq(documentRevisions.state, "draft"), inArray(changeSets.status, ACTIVE));
 /** 这些状态下创建者可以继续修改内容。 */
 const EDITABLE: ChangeSetStatus[] = ["open", "rejected"];
 /** 站长还可以在待审时直接改：看到小问题自己改掉再批准，不必打回（设计文档 5.2 第 3 条）。 */
@@ -238,6 +239,31 @@ export function decideChangeSet(
   return approve(db, cs, note, now, false);
 }
 
+/** 发布时引用的知识块必须公开，且已有生效版本或将随本次变更集生效。 */
+export function assertPublishableRefs(
+  db: Pick<Db, "select">,
+  revision: { id: string; title: string },
+  draftBlockIds: ReadonlySet<string> = new Set(),
+) {
+  const docRefs = db
+    .select({ blockId: refs.blockId, visibility: blocks.visibility, current: blocks.currentRevisionId })
+    .from(refs)
+    .innerJoin(blocks, eq(refs.blockId, blocks.id))
+    .where(eq(refs.documentRevisionId, revision.id))
+    .all();
+  const privateIds = [...new Set(docRefs.filter((r) => r.visibility === "private").map((r) => r.blockId))];
+  if (privateIds.length > 0) {
+    throw invalid(
+      `文档「${revision.title}」引用了私密知识块 ${privateIds.join("、")}，不能发布。请先移除这些引用，或把知识块改为公开。`,
+      { privateBlockIds: privateIds },
+    );
+  }
+  const missing = [...new Set(docRefs.filter((r) => !r.current && !draftBlockIds.has(r.blockId)).map((r) => r.blockId))];
+  if (missing.length > 0) {
+    throw invalid(`文档「${revision.title}」引用的知识块 ${missing.join("、")} 没有生效的版本。`);
+  }
+}
+
 /**
  * 让一个变更集里的内容真正上线：知识块生效、文档发布、变更集结束。
  * 站长批准（decideChangeSet）和被授权的 Agent 自己上线（publishChangeSet）都走这里，
@@ -250,26 +276,7 @@ function approve(db: Db, cs: ChangeSet, note: string | undefined, now: Date, wit
   return db.transaction((tx) => {
     const draftBlockIds = new Set(blockItems.map((b) => b.block.id));
 
-    // 检查文档引用的每个知识块：批准之后必须有生效的版本，且不能是私密的。
-    for (const item of documentItems) {
-      const docRefs = tx
-        .select({ blockId: refs.blockId, visibility: blocks.visibility, current: blocks.currentRevisionId })
-        .from(refs)
-        .innerJoin(blocks, eq(refs.blockId, blocks.id))
-        .where(eq(refs.documentRevisionId, item.revision.id))
-        .all();
-      const privateIds = [...new Set(docRefs.filter((r) => r.visibility === "private").map((r) => r.blockId))];
-      if (privateIds.length > 0) {
-        throw invalid(
-          `文档「${item.revision.title}」引用了私密知识块 ${privateIds.join("、")}，不能发布。请先移除这些引用，或把知识块改为公开。`,
-          { privateBlockIds: privateIds },
-        );
-      }
-      const missing = [...new Set(docRefs.filter((r) => !r.current && !draftBlockIds.has(r.blockId)).map((r) => r.blockId))];
-      if (missing.length > 0) {
-        throw invalid(`文档「${item.revision.title}」引用的知识块 ${missing.join("、")} 没有生效的版本。`);
-      }
-    }
+    for (const { revision } of documentItems) assertPublishableRefs(tx, revision, draftBlockIds);
 
     for (const { revision, block } of blockItems) {
       const previous = block.currentRevisionId;

@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "../db/client";
-import { blockRevisions, categories, changeSets, documentRevisions, documents, pageViews, settings, topics } from "../db/schema";
+import { categories, changeSets, documentRevisions, documents, pageViews, settings, topics } from "../db/schema";
 
 /**
  * 运营分析（需求文档 5.11）：访问统计由程序自己记录，不接第三方服务，不使用 Cookie。
@@ -168,23 +168,11 @@ export function operationStats(db: Db, weeks = 8, now = new Date()) {
 
   const since = addDays(now, -90);
   const approved = db
-    .select({ id: changeSets.id })
+    .select({ rejectCount: changeSets.rejectCount })
     .from(changeSets)
     .where(and(eq(changeSets.status, "approved"), eq(changeSets.createdByKind, "agent"), gte(changeSets.decidedAt, since)))
-    .all()
-    .map((c) => c.id);
-  // 被打回过的改动，里面的版本会留下"打回时的正文"。
-  const rejectedOnce = new Set<string>();
-  if (approved.length > 0) {
-    for (const table of [documentRevisions, blockRevisions]) {
-      const rows = db
-        .selectDistinct({ id: table.changeSetId })
-        .from(table)
-        .where(and(inArray(table.changeSetId, approved), isNotNull(table.rejectedBody)))
-        .all();
-      for (const row of rows) if (row.id) rejectedOnce.add(row.id);
-    }
-  }
+    .all();
+  const revised = approved.filter((c) => c.rejectCount > 0).length;
 
   const finished = db
     .select({ createdAt: topics.createdAt, decidedAt: changeSets.decidedAt })
@@ -196,7 +184,7 @@ export function operationStats(db: Db, weeks = 8, now = new Date()) {
 
   return {
     weekly,
-    review: { approved: approved.length, firstPass: approved.length - rejectedOnce.size, revised: rejectedOnce.size },
+    review: { approved: approved.length, firstPass: approved.length - revised, revised },
     topics: { finished: finished.length, averageLeadDays: leadDays.length ? leadDays.reduce((a, b) => a + b, 0) / leadDays.length : null },
   };
 }

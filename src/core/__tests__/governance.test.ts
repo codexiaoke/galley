@@ -5,13 +5,14 @@ import { OWNER, type Actor } from "../actor";
 import { openDb, type Db } from "../db/client";
 import { agentCalls, documentRevisions, refs } from "../db/schema";
 import { GalleyError } from "../errors";
-import { authenticateAgent, createAgent, disabledToolsOf, listAgents, setAgentCanDelete, setAgentCanPublish, setAgentDisabledTools } from "../services/agents";
+import { authenticateAgent, createAgent, disabledToolsOf, listAgents, setAgentCanDelete, setAgentCanPublish, setAgentDisabled, setAgentDisabledTools } from "../services/agents";
 import { decideChangeSet, findChangeSet, openChangeSet, publishChangeSet, submitChangeSet, withdrawChangeSet } from "../services/changeSets";
 import { createBlock, getBlockView, setBlockVisibility } from "../services/blocks";
 import { addComment, listComments } from "../services/comments";
 import { createDocumentAsOwner, deleteDocument, editDocumentAsOwner, getPublishedDocument, listDocuments, saveDocument, setDocumentPublished } from "../services/documents";
 import { claimTopic, createTopic, decideTopic, listTopics } from "../services/topics";
 import { listOperationLog } from "../services/oplog";
+import { updateSiteSettings } from "../services/settings";
 import {
   getDefaultSkill,
   getSkill,
@@ -160,8 +161,8 @@ describe("按 Agent 开关工具", () => {
   });
 });
 
-function publishedArticle() {
-  const result = createDocumentAsOwner(db, OWNER, { kind: "article", slug: "post", title: "文章", body: "正文。" });
+function publishedArticle(slug = "post", body = "正文。", title = "文章") {
+  const result = createDocumentAsOwner(db, OWNER, { kind: "article", slug, title, body });
   if (!result.saved) throw new Error("保存失败");
   return result.documentId;
 }
@@ -188,6 +189,30 @@ describe("决定选题和管理文章", () => {
     expect(getPublishedDocument(db, "post")?.id).toBe(id);
     setAgentCanPublish(db, OWNER, agent.id, false);
     denied();
+  });
+
+  it("已认证的 Agent 停用后不能采纳选题、上下线或删除文档，重新启用后权限恢复", () => {
+    const topic = createTopic(db, agent, { title: "候选" });
+    const id = publishedArticle();
+    setAgentCanPublish(db, OWNER, agent.id, true);
+    setAgentCanDelete(db, OWNER, agent.id, true);
+    setAgentDisabled(db, OWNER, agent.id, true);
+    expectError(() => decideTopic(db, agent, topic.id, "accept"), "forbidden", /停用/);
+    expectError(() => setDocumentPublished(db, agent, id, false), "forbidden", /停用/);
+    setDocumentPublished(db, OWNER, id, false);
+    expectError(() => setDocumentPublished(db, agent, id, true), "forbidden", /停用/);
+    expectError(() => deleteDocument(db, agent, id), "forbidden", /停用/);
+    expect(listTopics(db)[0].status).toBe("proposed");
+    expect(listDocuments(db)[0].status).toBe("unpublished");
+
+    setAgentDisabled(db, OWNER, agent.id, false);
+    decideTopic(db, agent, topic.id, "accept");
+    expect(listTopics(db)[0].status).toBe("accepted");
+    setDocumentPublished(db, agent, id, true);
+    expect(getPublishedDocument(db, "post")?.id).toBe(id);
+    setDocumentPublished(db, agent, id, false);
+    deleteDocument(db, agent, id);
+    expect(listDocuments(db)).toEqual([]);
   });
 
   it("有权限也不能改在写或已写完的选题，不能上线未批准的草稿", () => {
@@ -236,6 +261,71 @@ describe("决定选题和管理文章", () => {
     withdrawChangeSet(db, agent, cs.id);
     remove();
     expect(listDocuments(db)).toEqual([]);
+  });
+
+  it.each([
+    "::post{slug=post}",
+    "[原文](/posts/post)",
+    "[原文](/posts/post/?from=reader#intro)",
+    "[原文][ref]\n\n[ref]: ./post",
+    "[原文](./p%6fst)",
+    "[原文](https://blog.example/posts/post)",
+    "[演示](/posts/post/present)",
+  ])("当前版本仍有引用时不能删除，移除引用后可以删除 %s", (body) => {
+    updateSiteSettings(db, OWNER, { url: "https://blog.example" });
+    const id = publishedArticle();
+    const reader = publishedArticle("reader", body, "延伸阅读");
+    setDocumentPublished(db, OWNER, id, false);
+    setAgentCanDelete(db, OWNER, agent.id, true);
+    expectError(() => deleteDocument(db, agent, id), "conflict", /延伸阅读.*reader/);
+    expect(getPublishedDocument(db, "reader")?.body).toBe(body);
+
+    expect(editDocumentAsOwner(db, OWNER, { documentId: reader, title: "延伸阅读", body: "已移除引用。" }).saved).toBe(true);
+    deleteDocument(db, agent, id);
+    expect(listDocuments(db).map((d) => d.id)).toEqual([reader]);
+  });
+
+  it("删除时列出下线文档和未结束草稿里的引用，撤回的草稿不再阻止删除", () => {
+    const id = publishedArticle();
+    const reader = publishedArticle("reader", "[原文](/posts/post)", "相关资料");
+    setDocumentPublished(db, OWNER, reader, false);
+    const cs = openChangeSet(db, agent, { kind: "page", title: "写关于页" });
+    const draft = saveDocument(db, agent, { changeSetId: cs.id, kind: "page", slug: "about", title: "关于本站", body: '::post{slug="post"}' });
+    expect(draft.saved).toBe(true);
+    setDocumentPublished(db, OWNER, id, false);
+    const remove = () => deleteDocument(db, OWNER, id);
+    expectError(remove, "conflict", /(?=.*相关资料.*reader)(?=.*关于本站.*about)/);
+    expect(editDocumentAsOwner(db, OWNER, { documentId: reader, title: "相关资料", body: "已移除引用。" }).saved).toBe(true);
+    expectError(remove, "conflict", /关于本站.*about/);
+    submitChangeSet(db, agent, cs.id);
+    expectError(remove, "conflict", /关于本站.*about/);
+    decideChangeSet(db, OWNER, cs.id, "reject");
+    expectError(remove, "conflict", /关于本站.*about/);
+    withdrawChangeSet(db, agent, cs.id);
+    remove();
+  });
+
+  it("指向关于页的站内链接会阻止删除页面", () => {
+    const page = createDocumentAsOwner(db, OWNER, { kind: "page", slug: "about", title: "关于", body: "介绍。" });
+    if (!page.saved) throw new Error("保存失败");
+    publishedArticle("intro", "[关于我](/about#me)", "自我介绍");
+    setDocumentPublished(db, OWNER, page.documentId, false);
+    expectError(() => deleteDocument(db, OWNER, page.documentId), "conflict", /自我介绍.*intro/);
+  });
+
+  it("自身引用、代码示例、外站链接、相似别名和未用的链接定义不阻止删除", () => {
+    const id = publishedArticle("post", "[本文](/posts/post)");
+    const body = [
+      "`[原文](/posts/post)`",
+      "```md\n::post{slug=post}\n```",
+      "[外站](https://other.example/posts/post)",
+      "[另一篇](/posts/post-more)",
+      "[unused]: /posts/post",
+    ].join("\n\n");
+    publishedArticle("reader", body);
+    setDocumentPublished(db, OWNER, id, false);
+    deleteDocument(db, OWNER, id);
+    expect(listDocuments(db).map((d) => d.slug)).toEqual(["reader"]);
   });
 
   it("只删除目标文档的所有版本、引用和批注，保留同批文章、知识块和选题历史", () => {

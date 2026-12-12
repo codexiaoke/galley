@@ -93,7 +93,8 @@ export function setAgentCanDelete(db: Db, actor: Actor, agentId: string, canDele
 /** 每次操作都查当前授权，站长收回后无需重新连接。 */
 export function assertAgentPermission(db: Pick<Db, "select">, actor: Actor, permission: "canPublish" | "canDelete") {
   if (actor.kind === "owner") return;
-  const agent = db.select({ allowed: agents[permission] }).from(agents).where(eq(agents.id, actor.id)).get();
+  const agent = db.select({ allowed: agents[permission], disabled: agents.disabled }).from(agents).where(eq(agents.id, actor.id)).get();
+  if (agent?.disabled) throw forbidden("这个 Agent 已停用。");
   if (agent?.allowed) return;
   if (permission === "canDelete") throw forbidden("需要站长在后台给这个 Agent 打开删除文章权限。");
   throw forbidden("你没有直接上线的权限。需要站长在后台给这个 Agent 打开直接上线权限。变更集可以用 submit_change_set 提交审阅。");
