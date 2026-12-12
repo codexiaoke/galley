@@ -2,7 +2,6 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { actorColumns, type Actor } from "../actor";
 import type { Db } from "../db/client";
 import {
-  agents,
   blockRevisions,
   blocks,
   changeSets,
@@ -18,6 +17,7 @@ import {
 import { conflict, forbidden, invalid, notFound } from "../errors";
 import { emitEvent } from "../events";
 import { newId } from "../ids";
+import { assertAgentPermission } from "./agents";
 
 export type ChangeSet = typeof changeSets.$inferSelect;
 
@@ -83,43 +83,31 @@ export function requireEditable(db: Db, actor: Actor, id: string): ChangeSet {
 
 /**
  * 同一个对象同时只能在一个未结束的变更集里（设计文档 5.2 第 4 条）。
- * 这样不需要处理合并冲突。
+ * 删除时没有当前变更集，传 null，任何未结束的变更集都会阻止删除。
  */
 export function assertNotLockedElsewhere(
-  db: Db,
-  changeSetId: string,
+  db: Pick<Db, "select">,
+  changeSetId: string | null,
   target: { blockId: string } | { documentId: string },
 ) {
-  const other =
-    "blockId" in target
-      ? db
-          .select({ id: changeSets.id, title: changeSets.title })
-          .from(blockRevisions)
-          .innerJoin(changeSets, eq(blockRevisions.changeSetId, changeSets.id))
-          .where(
-            and(
-              eq(blockRevisions.blockId, target.blockId),
-              eq(blockRevisions.state, "draft"),
-              ne(changeSets.id, changeSetId),
-              inArray(changeSets.status, ACTIVE),
-            ),
-          )
-          .get()
-      : db
-          .select({ id: changeSets.id, title: changeSets.title })
-          .from(documentRevisions)
-          .innerJoin(changeSets, eq(documentRevisions.changeSetId, changeSets.id))
-          .where(
-            and(
-              eq(documentRevisions.documentId, target.documentId),
-              eq(documentRevisions.state, "draft"),
-              ne(changeSets.id, changeSetId),
-              inArray(changeSets.status, ACTIVE),
-            ),
-          )
-          .get();
+  const revisions = "blockId" in target ? blockRevisions : documentRevisions;
+  const other = db
+    .select({ id: changeSets.id, title: changeSets.title })
+    .from(revisions)
+    .innerJoin(changeSets, eq(revisions.changeSetId, changeSets.id))
+    .where(
+      and(
+        "blockId" in target ? eq(blockRevisions.blockId, target.blockId) : eq(documentRevisions.documentId, target.documentId),
+        inArray(changeSets.status, ACTIVE),
+        changeSetId === null ? undefined : and(eq(revisions.state, "draft"), ne(changeSets.id, changeSetId)),
+      ),
+    )
+    .get();
   if (other) {
     const what = "blockId" in target ? `知识块 ${target.blockId}` : `文档 ${target.documentId}`;
+    if (changeSetId === null) {
+      throw conflict(`${what} 在未结束的变更集「${other.title}」(${other.id}) 中，请先撤回或处理这个变更集。`, other);
+    }
     throw conflict(`${what} 正在另一个未结束的变更集「${other.title}」(${other.id}) 中被修改，请等它结束。`, other);
   }
 }
@@ -339,10 +327,7 @@ function approve(db: Db, cs: ChangeSet, note: string | undefined, now: Date, wit
  */
 export function publishChangeSet(db: Db, actor: Actor, id: string, note?: string): DecisionResult {
   if (actor.kind !== "agent") throw forbidden("站长请用批准，不要走这里。");
-  const agent = db.select({ canPublish: agents.canPublish }).from(agents).where(eq(agents.id, actor.id)).get();
-  if (!agent?.canPublish) {
-    throw forbidden("你没有直接上线的权限。用 submit_change_set 提交，等站长审阅。站长可以在后台的 MCP 管理页为你打开这个权限。");
-  }
+  assertAgentPermission(db, actor, "canPublish");
   const cs = findChangeSet(db, id);
   assertOwnership(actor, cs);
   if (!ACTIVE.includes(cs.status)) throw conflict(`变更集 ${id} 已经结束（${cs.status}），不能上线。`);

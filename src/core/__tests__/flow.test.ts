@@ -444,7 +444,7 @@ describe("分类", () => {
 });
 
 describe("后台的管理操作", () => {
-  it("站长可以下线和重新上线文章，Agent 不行", () => {
+  it("站长可以下线和重新上线文章，未授权的 Agent 不行", () => {
     const documentId = publishArticle("toggle", "正文。");
     expectError(() => setDocumentPublished(db, agent, documentId, false), "forbidden");
 
@@ -582,10 +582,10 @@ describe("素材箱", () => {
 });
 
 describe("选题池", () => {
-  it("Agent 提的是候选，站长采纳后才能领取；站长自己加的直接可写", () => {
+  it("Agent 提的是候选，采纳后才能领取；站长自己加的直接可写", () => {
     const proposed = createTopic(db, agent, { title: "候选题目", note: "值得写" });
     expect(proposed.status).toBe("proposed");
-    expectError(() => claimTopic(db, agent, proposed.id), "conflict", /等站长采纳/);
+    expectError(() => claimTopic(db, agent, proposed.id), "conflict", /候选.*采纳/);
     expectError(() => decideTopic(db, agent, proposed.id, "accept"), "forbidden");
 
     const own = createTopic(db, OWNER, { title: "站长的题目", priority: 5 });

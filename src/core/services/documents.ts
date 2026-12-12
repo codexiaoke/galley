@@ -9,12 +9,14 @@ import {
   documentRevisions,
   documents,
   refs,
+  reviewComments,
   type DocumentKind,
 } from "../db/schema";
 import { conflict, forbidden, invalid, notFound } from "../errors";
 import { newId } from "../ids";
 import { getComponent } from "../markup/components";
 import { parseMarkup, type MarkupIssue, type ParsedPostRef, type ParsedRef } from "../markup/parse";
+import { assertAgentPermission } from "./agents";
 import { getBlockView, getBlockViewAtRevision, type BlockView } from "./blocks";
 import { findCategoryBySlug, listCategories } from "./categories";
 import { applyOwnerChange, assertNotLockedElsewhere, requireEditable } from "./changeSets";
@@ -730,12 +732,32 @@ export function listDocuments(db: Db) {
   });
 }
 
-/** 下线或重新上线一篇文档。只有站长可以。只对已经批准过的文档有效。 */
+/** 下线或重新上线一篇已有批准版本的文档。 */
 export function setDocumentPublished(db: Db, actor: Actor, documentId: string, published: boolean) {
-  if (actor.kind !== "owner") throw forbidden("只有站长可以上线或下线文档。");
+  assertAgentPermission(db, actor, "canPublish");
   const doc = db.select().from(documents).where(eq(documents.id, documentId)).get();
   if (!doc) throw notFound("文档不存在。");
   if (!doc.currentRevisionId) throw conflict("这篇文档还没有批准过的版本，不能上线。请先在看板上批准它。");
   db.update(documents).set({ status: published ? "published" : "unpublished" }).where(eq(documents.id, documentId)).run();
   return { slug: doc.slug };
+}
+
+/** 永久删除文章或页面。选题关联的是变更集，保留变更集及其选题、知识块和其他文档。 */
+export function deleteDocument(db: Db, actor: Actor, documentId: string) {
+  db.transaction((tx) => {
+    assertAgentPermission(tx, actor, "canDelete");
+    const doc = tx.select().from(documents).where(eq(documents.id, documentId)).get();
+    if (!doc) throw notFound("文档不存在。");
+    if (doc.status === "published") throw conflict("这篇文档已上线，请先下线再删除。");
+    assertNotLockedElsewhere(tx, null, { documentId });
+
+    const belongsToDocument = eq(documentRevisions.documentId, documentId);
+    const revisionIds = tx.select({ id: documentRevisions.id }).from(documentRevisions).where(belongsToDocument);
+    tx.delete(reviewComments)
+      .where(and(eq(reviewComments.targetType, "document"), inArray(reviewComments.targetRevisionId, revisionIds)))
+      .run();
+    tx.delete(refs).where(inArray(refs.documentRevisionId, revisionIds)).run();
+    tx.delete(documentRevisions).where(belongsToDocument).run();
+    tx.delete(documents).where(eq(documents.id, documentId)).run();
+  });
 }

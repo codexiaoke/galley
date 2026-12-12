@@ -41,6 +41,8 @@ export const TOOLS: ToolInfo[] = [
   { name: "get_document", group: "文章", label: "读取文章正文" },
   { name: "save_document", group: "文章", label: "保存文章或页面" },
   { name: "edit_document", group: "文章", label: "只改正文里的一小段" },
+  { name: "set_document_published", group: "文章", label: "上线或下线文章和页面（需直接上线权限）" },
+  { name: "delete_document", group: "文章", label: "永久删除文章或页面（需删除文章权限）" },
   { name: "list_media", group: "文章", label: "查看媒体库里的图片和模型" },
   { name: "upload_model", group: "文章", label: "往媒体库传三维模型" },
   { name: "upload_image", group: "文章", label: "往媒体库传图片" },
@@ -52,6 +54,7 @@ export const TOOLS: ToolInfo[] = [
   { name: "mark_material_processed", group: "素材和选题", label: "标记素材已处理" },
   { name: "propose_topic", group: "素材和选题", label: "提出候选选题" },
   { name: "list_topics", group: "素材和选题", label: "查看选题" },
+  { name: "decide_topic", group: "素材和选题", label: "采纳选题或标为不写（需直接上线权限）" },
   { name: "claim_topic", group: "素材和选题", label: "领取选题开始写" },
 ];
 

@@ -48,6 +48,7 @@ export function listAgents(db: Db) {
       disabled: agents.disabled,
       disabledTools: agents.disabledTools,
       canPublish: agents.canPublish,
+      canDelete: agents.canDelete,
       lastSeenAt: agents.lastSeenAt,
       createdAt: agents.createdAt,
     })
@@ -81,6 +82,21 @@ export function setAgentCanPublish(db: Db, actor: Actor, agentId: string, canPub
   if (actor.kind !== "owner") throw forbidden("只有站长可以给 Agent 开直接上线的权限。");
   const result = db.update(agents).set({ canPublish }).where(eq(agents.id, agentId)).run();
   if (result.changes === 0) throw notFound(`Agent ${agentId} 不存在。`);
+}
+
+export function setAgentCanDelete(db: Db, actor: Actor, agentId: string, canDelete: boolean) {
+  if (actor.kind !== "owner") throw forbidden("只有站长可以调整 Agent 的删除文章权限。");
+  const result = db.update(agents).set({ canDelete }).where(eq(agents.id, agentId)).run();
+  if (result.changes === 0) throw notFound(`Agent ${agentId} 不存在。`);
+}
+
+/** 每次操作都查当前授权，站长收回后无需重新连接。 */
+export function assertAgentPermission(db: Pick<Db, "select">, actor: Actor, permission: "canPublish" | "canDelete") {
+  if (actor.kind === "owner") return;
+  const agent = db.select({ allowed: agents[permission] }).from(agents).where(eq(agents.id, actor.id)).get();
+  if (agent?.allowed) return;
+  if (permission === "canDelete") throw forbidden("需要站长在后台给这个 Agent 打开删除文章权限。");
+  throw forbidden("你没有直接上线的权限。需要站长在后台给这个 Agent 打开直接上线权限。变更集可以用 submit_change_set 提交审阅。");
 }
 
 export function setAgentDisabled(db: Db, actor: Actor, agentId: string, disabled: boolean) {

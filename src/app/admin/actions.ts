@@ -6,13 +6,13 @@ import { redirect } from "next/navigation";
 import type { Actor } from "@/core/actor";
 import { getDb, type Db } from "@/core/db/client";
 import { GalleyError } from "@/core/errors";
-import { createAgent, regenerateAgentToken, setAgentCanPublish, setAgentDisabled, setAgentDisabledTools } from "@/core/services/agents";
+import { createAgent, regenerateAgentToken, setAgentCanDelete, setAgentCanPublish, setAgentDisabled, setAgentDisabledTools } from "@/core/services/agents";
 import type { MarkupIssue } from "@/core/markup/parse";
 import { confirmBlockVerified, editBlockAsOwner, editDraftBlock, markBlockStale, setBlockVisibility } from "@/core/services/blocks";
 import { createCategory, deleteCategory, updateCategory } from "@/core/services/categories";
 import { decideChangeSet } from "@/core/services/changeSets";
 import { addComment, deleteComment, reopenComment, resolveComment } from "@/core/services/comments";
-import { createDocumentAsOwner, editDocumentAsOwner, previewDocumentBody, saveDocument, setDocumentPublished } from "@/core/services/documents";
+import { createDocumentAsOwner, deleteDocument, editDocumentAsOwner, previewDocumentBody, saveDocument, setDocumentPublished } from "@/core/services/documents";
 import { deleteMessage, setMessageStatus } from "@/core/services/messages";
 import { addMaterial, deleteMaterial, setMaterialStatus } from "@/core/services/materials";
 import { deleteMedia, saveMedia, updateMediaAlt } from "@/core/services/media";
@@ -126,6 +126,10 @@ export async function setDocumentStatus(_prev: FormState, formData: FormData) {
   return run((db, actor) => void setDocumentPublished(db, actor, text(formData, "id"), text(formData, "published") === "true"), {
     touchesPublic: true,
   });
+}
+
+export async function removeDocument(_prev: FormState, formData: FormData) {
+  return run((db, actor) => deleteDocument(db, actor, text(formData, "id")));
 }
 
 /**
@@ -323,6 +327,10 @@ export async function setAgentStatus(_prev: FormState, formData: FormData) {
 /** 给一个 Agent 开或关「直接上线」的权限。 */
 export async function setAgentPublish(_prev: FormState, formData: FormData) {
   return run((db, actor) => setAgentCanPublish(db, actor, text(formData, "id"), text(formData, "canPublish") === "true"));
+}
+
+export async function setAgentDelete(_prev: FormState, formData: FormData) {
+  return run((db, actor) => setAgentCanDelete(db, actor, text(formData, "id"), text(formData, "canDelete") === "true"));
 }
 
 /** 调整一个 Agent 能用哪些工具。表单里勾选的是"可以用"的，没勾的就是关掉的。 */

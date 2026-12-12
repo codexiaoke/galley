@@ -4,14 +4,14 @@ import type { Db } from "../db/client";
 import { materials, topics, type TopicStatus } from "../db/schema";
 import { conflict, forbidden, invalid, notFound } from "../errors";
 import { newId } from "../ids";
+import { assertAgentPermission } from "./agents";
 import { openChangeSet } from "./changeSets";
 
 export type Topic = typeof topics.$inferSelect;
 
 /**
  * 新建选题。
- * Agent 提出的是候选（proposed），要站长采纳才能写；站长自己加的直接进入可写的队列（accepted）。
- * 写什么由站长决定，这和"发布由站长把关"是同一个道理。
+ * Agent 提出的是候选（proposed），采纳后才能写；站长自己加的直接进入可写的队列（accepted）。
  */
 export function createTopic(db: Db, actor: Actor, input: { title: string; note?: string; materialId?: string; priority?: number }): Topic {
   const title = input.title.trim();
@@ -61,9 +61,9 @@ export function updateTopic(db: Db, actor: Actor, id: string, input: { title: st
   db.update(topics).set({ title, note: input.note?.trim() ?? "", priority }).where(eq(topics.id, id)).run();
 }
 
-/** 站长对选题做决定：采纳（可以写了）、不写、或者把不写的重新放回队列。 */
+/** 采纳（可以写了）、不写、或者把不写的重新放回队列。 */
 export function decideTopic(db: Db, actor: Actor, id: string, decision: "accept" | "drop") {
-  if (actor.kind !== "owner") throw forbidden("只有站长可以决定写不写某个选题。");
+  assertAgentPermission(db, actor, "canPublish");
   const topic = requireTopic(db, id);
   if (topic.status === "in_progress") throw conflict("这个选题已经有 Agent 在写了。要取消，请先在看板上处理对应的改动。");
   if (topic.status === "done") throw conflict("这个选题已经写完了。");
@@ -78,11 +78,11 @@ export function claimTopic(db: Db, actor: Actor, id: string) {
   const topic = requireTopic(db, id);
   if (topic.status !== "accepted") {
     const why: Record<TopicStatus, string> = {
-      proposed: "它还是候选，要等站长采纳",
+      proposed: "它还是候选，需先由站长或获授权的 Agent 采纳",
       accepted: "",
       in_progress: "它已经被领取了",
       done: "它已经写完了",
-      dropped: "站长决定不写它",
+      dropped: "它已标为不写",
     };
     throw conflict(`选题「${topic.title}」现在不能领取：${why[topic.status]}。`);
   }

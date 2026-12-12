@@ -4,7 +4,7 @@ import { getDb } from "@/core/db/client";
 import { listAgents, recentAgentCalls } from "@/core/services/agents";
 import { getSiteSettings } from "@/core/services/settings";
 import { TOOLS } from "@/core/tools";
-import { addAgent, resetAgentToken, saveAgentTools, setAgentPublish, setAgentStatus } from "../../actions";
+import { addAgent, resetAgentToken, saveAgentTools, setAgentDelete, setAgentPublish, setAgentStatus } from "../../actions";
 import { requireOwner } from "../../auth";
 import { CopyBlock } from "../../copy";
 import { siteMcpUrl } from "../../mcp-url";
@@ -74,7 +74,7 @@ async function Agents() {
             <DetailRow label="手动配置 Codex">
               <CopyBlock text={codexConfig} multiline />
               <p className="mt-2 text-xs leading-relaxed text-a-muted">
-                访问密钥放在环境变量 GALLEY_TOKEN 里，不要写进配置文件。最后一行让 Codex 调用本站的工具时不再逐次询问：定时自动运行时没有人能点批准，缺了这一行它什么都做不了。放行是安全的，因为这些工具里没有发布的能力，内容仍然要你在这里批准才会上线。
+                访问密钥放在环境变量 GALLEY_TOKEN 里，不要写进配置文件。最后一行让 Codex 调用工具时不再逐次询问，包括你已授权的操作。「直接上线」和「删除文章」默认关闭，可在下方分别授权。
               </p>
             </DetailRow>
           </dl>
@@ -105,6 +105,11 @@ async function Agents() {
                       <Badge tone="amber">可直接上线</Badge>
                     </span>
                   )}
+                  {agent.canDelete && !agent.disabled && (
+                    <span className="ml-2">
+                      <Badge tone="red">可删除文章</Badge>
+                    </span>
+                  )}
                 </td>
                 <td className="text-a-muted" title={formatTime(agent.lastSeenAt)}>
                   {agent.lastSeenAt ? formatRelative(agent.lastSeenAt, now) : "从未连接"}
@@ -122,18 +127,32 @@ async function Agents() {
                       successMessage={agent.canPublish ? "已收回" : "已允许"}
                     >
                       {agent.canPublish ? (
-                        <p>收回之后，它写好的内容要重新经过你审阅才能上线。已经上线的不受影响。</p>
+                        <p>收回后，它只能提交变更集等你审阅，也不能再决定选题、上线或下线文章和页面。已上线的内容不受影响。</p>
                       ) : (
                         <>
                           <p>
-                            开了之后，「{agent.name}」写完可以自己让内容上线，<strong>不再经过你审阅</strong>。
-                            适合你自己在旁边用的那个——人就在跟前，再去后台点一次批准只是麻烦。
+                            「{agent.name}」可以直接上线自己的变更集，<strong>不再经过你审阅</strong>。看板和运营日志会标出「没经过审阅」。
                           </p>
                           <p className="text-a-muted">
-                            定时自己跑的那个建议留着不开。这样上线的内容在看板和运营日志上会标出「没经过审阅」，
-                            你事后照样看得到，也可以下线。权限随时能收回。
+                            它还可以采纳选题或标为不写，上线或下线全站已有批准版本的文章和页面。删除文章需另行授权。
                           </p>
                         </>
+                      )}
+                    </ModalForm>
+                    <ModalForm
+                      triggerLabel={agent.canDelete ? "收回删除权限" : "允许删除文章"}
+                      triggerVariant="link"
+                      title={agent.canDelete ? `收回「${agent.name}」的删除权限？` : `允许「${agent.name}」删除文章和页面？`}
+                      action={setAgentDelete}
+                      hidden={{ id: agent.id, canDelete: agent.canDelete ? "false" : "true" }}
+                      submitLabel={agent.canDelete ? "收回" : "允许删除"}
+                      submitVariant={agent.canDelete ? "primary" : "danger"}
+                      successMessage={agent.canDelete ? "已收回删除权限" : "已允许删除文章"}
+                    >
+                      {agent.canDelete ? (
+                        <p>收回后，它不能再删除文章和页面。其他权限不受影响。</p>
+                      ) : (
+                        <p>它可以删除全站未上线或已下线的文章和页面，包括全部版本和文档批注。删除后无法恢复，只能从备份找回。</p>
                       )}
                     </ModalForm>
                     <ModalForm

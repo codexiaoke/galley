@@ -10,12 +10,12 @@ import { disabledToolsOf, logAgentCall } from "@/core/services/agents";
 import { createBlock, markBlockStale, proposeBlockUpdate, readBlockAsAgent, searchBlocks } from "@/core/services/blocks";
 import { listCategories } from "@/core/services/categories";
 import { changeSetContents, findChangeSet, openChangeSet, publishChangeSet, submitChangeSet, withdrawChangeSet } from "@/core/services/changeSets";
-import { checkDocumentBody, getDocumentForEditing, listDocuments, replaceInDocument, saveDocument } from "@/core/services/documents";
+import { checkDocumentBody, deleteDocument, getDocumentForEditing, listDocuments, replaceInDocument, saveDocument, setDocumentPublished } from "@/core/services/documents";
 import { lineOfQuote, listComments, replyToComment } from "@/core/services/comments";
 import { listMedia, saveMedia } from "@/core/services/media";
 import { addMaterial, getMaterial, listMaterials, markMaterialProcessed } from "@/core/services/materials";
 import { getNextTasks } from "@/core/services/tasks";
-import { claimTopic, createTopic, listTopics } from "@/core/services/topics";
+import { claimTopic, createTopic, decideTopic, listTopics } from "@/core/services/topics";
 import { getSkill, listSkills, suggestSkillChange } from "@/core/services/skills";
 import { readerStats } from "@/core/services/analytics";
 import { listTags } from "@/core/services/tags";
@@ -70,7 +70,7 @@ const sourceShape = z.object({
  * 为一个已认证的 Agent 创建 MCP 服务。
  *
  * 这里的每个工具都只是核心层的外壳，权限规则在核心层判断。
- * 直接上线由核心层检查站长是否单独授权该 Agent；不提供批准、下线、读取留言、直接修改技能、修改权限。
+ * 直接上线、决定选题、文档上下线及删除由核心层检查授权。不提供批准、读取留言、直接修改技能、修改权限。
  */
 export function createMcpServer(
   db: Db,
@@ -95,8 +95,7 @@ export function createMcpServer(
     registered.push(name);
     const annotations = READ_ONLY_TOOLS.has(name)
       ? { readOnlyHint: true, openWorldHint: false }
-      : // 写入操作保留版本或操作记录；直接上线另由核心层校验授权，不访问站点以外的系统。
-        { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+      : { readOnlyHint: false, destructiveHint: name === "delete_document", openWorldHint: false };
     server.registerTool(name, { description, inputSchema: shape, annotations }, (async (args: z.infer<z.ZodObject<S>>) => {
       try {
         const result = await handler(args);
@@ -390,7 +389,7 @@ export function createMcpServer(
   // ---- 选题 ----
   tool(
     "propose_topic",
-    "提出一个候选选题。它不会直接进入可写的队列，要等站长采纳。",
+    "提出一个候选选题。采纳后才会进入可写的队列。",
     {
       title: z.string().describe("选题的标题，写成读者会想点开的样子"),
       note: z.string().describe("为什么值得写、打算从什么角度写、会用到哪些已有的知识块或素材"),
@@ -404,8 +403,8 @@ export function createMcpServer(
 
   tool(
     "list_topics",
-    "列出选题。默认列出站长已采纳、可以开写的，优先级高的在前。",
-    { includeProposed: z.boolean().optional().describe("同时列出还在等站长决定的候选") },
+    "列出选题。默认列出已采纳、可以开写的，优先级高的在前。",
+    { includeProposed: z.boolean().optional().describe("同时列出还未决定的候选") },
     ({ includeProposed }) =>
       listTopics(db, { status: includeProposed ? ["accepted", "proposed"] : ["accepted"] }).map((t) => ({
         topicId: t.id,
@@ -418,8 +417,18 @@ export function createMcpServer(
   );
 
   tool(
+    "decide_topic",
+    "采纳选题（accept）或标为不写（drop）。在写或已写完的选题不能改。默认无权操作，需站长单独授权「直接上线」。",
+    { topicId: z.string(), decision: z.enum(["accept", "drop"]) },
+    ({ topicId, decision }) => {
+      decideTopic(db, actor, topicId, decision);
+      return { topicId, decision };
+    },
+  );
+
+  tool(
     "claim_topic",
-    "领取一个站长已采纳的选题，开始写。会为它开一个变更集并返回 changeSetId，之后的 create_block、save_document 都用这个 changeSetId。选题来自素材时，同时返回素材原文和它整理出的知识块的当前状态。",
+    "领取一个已采纳的选题，开始写。会为它开一个变更集并返回 changeSetId，之后的 create_block、save_document 都用这个 changeSetId。选题来自素材时，同时返回素材原文和它整理出的知识块的当前状态。",
     { topicId: z.string() },
     ({ topicId }) => {
       const { topic, changeSet } = claimTopic(db, actor, topicId);
@@ -502,6 +511,27 @@ export function createMcpServer(
       listDocuments(db)
         .filter((d) => d.kind === "article")
         .map((d) => ({ documentId: d.id, slug: d.slug, title: d.title, category: d.categoryName, series: d.series, status: d.status })),
+  );
+
+  tool(
+    "set_document_published",
+    "上线（true）或下线（false）已有批准版本的文章或页面。默认无权操作，需站长单独授权「直接上线」。",
+    { documentId: z.string(), published: z.boolean() },
+    ({ documentId, published }) => {
+      setDocumentPublished(db, actor, documentId, published);
+      hooks.onPublicChange?.();
+      return { documentId, published };
+    },
+  );
+
+  tool(
+    "delete_document",
+    "永久删除文章或页面及全部版本，无法撤销。已上线的须先下线，未结束的变更集须先撤回或处理。默认无权操作，需站长单独授权「删除文章」。",
+    { documentId: z.string() },
+    ({ documentId }) => {
+      deleteDocument(db, actor, documentId);
+      return { documentId, deleted: true };
+    },
   );
 
   tool(

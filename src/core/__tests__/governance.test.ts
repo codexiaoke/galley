@@ -1,11 +1,16 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OWNER, type Actor } from "../actor";
 import { openDb, type Db } from "../db/client";
+import { agentCalls, documentRevisions, refs } from "../db/schema";
 import { GalleyError } from "../errors";
-import { authenticateAgent, createAgent, disabledToolsOf, listAgents, setAgentCanPublish, setAgentDisabledTools } from "../services/agents";
-import { findChangeSet, openChangeSet, publishChangeSet } from "../services/changeSets";
-import { createBlock, setBlockVisibility } from "../services/blocks";
-import { getPublishedDocument, saveDocument } from "../services/documents";
+import { authenticateAgent, createAgent, disabledToolsOf, listAgents, setAgentCanDelete, setAgentCanPublish, setAgentDisabledTools } from "../services/agents";
+import { decideChangeSet, findChangeSet, openChangeSet, publishChangeSet, submitChangeSet, withdrawChangeSet } from "../services/changeSets";
+import { createBlock, getBlockView, setBlockVisibility } from "../services/blocks";
+import { addComment, listComments } from "../services/comments";
+import { createDocumentAsOwner, deleteDocument, editDocumentAsOwner, getPublishedDocument, listDocuments, saveDocument, setDocumentPublished } from "../services/documents";
+import { claimTopic, createTopic, decideTopic, listTopics } from "../services/topics";
 import { listOperationLog } from "../services/oplog";
 import {
   getDefaultSkill,
@@ -145,12 +150,162 @@ describe("按 Agent 开关工具", () => {
     expect(registeredTools(createMcpServer(db, agent))).toHaveLength(TOOLS.length);
   });
 
-  it("MCP 里没有批准、下线、读取留言、修改技能这类工具；能让内容上线的只有一个，而且要单独授权", () => {
-    const forbidden = /approve|unpublish|decide|message|save_skill|update_skill|delete|permission|token/;
-    expect(TOOLS.filter((t) => forbidden.test(t.name)).map((t) => t.name)).toEqual([]);
-    expect(TOOLS.filter((t) => t.name.includes("publish")).map((t) => t.name)).toEqual(["publish_change_set"]);
-    // 不能是必需工具：站长要能关掉它
-    expect(TOOLS.find((t) => t.name === "publish_change_set")?.required).toBeUndefined();
+  it("单独授权的工具都能关掉，仍不开放批准、留言、修改技能和权限", () => {
+    const controlled = ["decide_topic", "delete_document", "publish_change_set", "set_document_published"];
+    const sensitive = /approve|publish|decide|message|save_skill|update_skill|delete|permission|token/;
+    expect(TOOLS.filter((t) => sensitive.test(t.name)).map((t) => t.name).sort()).toEqual(controlled);
+    expect(setAgentDisabledTools(db, OWNER, agent.id, controlled)).toEqual(controlled);
+    const registered = registeredTools(createMcpServer(db, agent));
+    for (const name of controlled) expect(registered).not.toContain(name);
+  });
+});
+
+function publishedArticle() {
+  const result = createDocumentAsOwner(db, OWNER, { kind: "article", slug: "post", title: "文章", body: "正文。" });
+  if (!result.saved) throw new Error("保存失败");
+  return result.documentId;
+}
+
+describe("决定选题和管理文章", () => {
+  it("直接上线权限同时控制选题和上下线，收回后立即失效", () => {
+    const topic = createTopic(db, agent, { title: "候选" });
+    const id = publishedArticle();
+    const denied = () => {
+      expectError(() => decideTopic(db, agent, topic.id, "accept"), "forbidden", /直接上线/);
+      expectError(() => decideTopic(db, agent, topic.id, "drop"), "forbidden", /直接上线/);
+      expectError(() => setDocumentPublished(db, agent, id, false), "forbidden", /直接上线/);
+      expectError(() => setDocumentPublished(db, agent, id, true), "forbidden", /直接上线/);
+    };
+    denied();
+    setAgentCanPublish(db, OWNER, agent.id, true);
+    decideTopic(db, agent, topic.id, "drop");
+    expect(listTopics(db)[0].status).toBe("dropped");
+    decideTopic(db, agent, topic.id, "accept");
+    expect(listTopics(db)[0].status).toBe("accepted");
+    setDocumentPublished(db, agent, id, false);
+    expect(getPublishedDocument(db, "post")).toBeUndefined();
+    setDocumentPublished(db, agent, id, true);
+    expect(getPublishedDocument(db, "post")?.id).toBe(id);
+    setAgentCanPublish(db, OWNER, agent.id, false);
+    denied();
+  });
+
+  it("有权限也不能改在写或已写完的选题，不能上线未批准的草稿", () => {
+    setAgentCanPublish(db, OWNER, agent.id, true);
+    const topic = createTopic(db, OWNER, { title: "在写" });
+    const { changeSet } = claimTopic(db, agent, topic.id);
+    expectError(() => decideTopic(db, agent, topic.id, "drop"), "conflict", /在写/);
+    const draft = saveDocument(db, agent, { changeSetId: changeSet.id, kind: "article", slug: "post", title: "文章", body: "正文。" });
+    if (!draft.saved) throw new Error("保存失败");
+    expectError(() => setDocumentPublished(db, agent, draft.documentId, true), "conflict", /还没有批准过/);
+    publishChangeSet(db, agent, changeSet.id);
+    expectError(() => decideTopic(db, agent, topic.id, "accept"), "conflict", /写完/);
+  });
+
+  it("删除权限独立、按 Agent 授予和收回，只有站长能改；已上线不能删", () => {
+    const id = publishedArticle();
+    expect(listAgents(db)[0].canDelete).toBe(false);
+    expectError(() => setAgentCanDelete(db, agent, agent.id, true), "forbidden");
+    setAgentCanPublish(db, OWNER, agent.id, true);
+    expectError(() => deleteDocument(db, agent, id), "forbidden", /删除文章/);
+    setAgentCanPublish(db, OWNER, agent.id, false);
+    setAgentCanDelete(db, OWNER, agent.id, true);
+    expectError(() => setDocumentPublished(db, agent, id, false), "forbidden");
+    expectError(() => deleteDocument(db, agent, id), "conflict", /先下线/);
+    expectError(() => deleteDocument(db, OWNER, id), "conflict", /先下线/);
+    setDocumentPublished(db, OWNER, id, false);
+    const other = authenticateAgent(db, createAgent(db, OWNER, "另一个").token)!;
+    expectError(() => deleteDocument(db, other, id), "forbidden");
+    setAgentCanDelete(db, OWNER, agent.id, false);
+    expectError(() => deleteDocument(db, agent, id), "forbidden");
+    setAgentCanDelete(db, OWNER, agent.id, true);
+    deleteDocument(db, agent, id);
+    expectError(() => deleteDocument(db, agent, id), "not_found");
+  });
+
+  it("进行中、待审、已打回都不能删除，撤回后站长可以删除未上线的页面", () => {
+    const cs = openChangeSet(db, agent, { kind: "page", title: "关于页" });
+    const page = saveDocument(db, agent, { changeSetId: cs.id, kind: "page", slug: "about", title: "关于", body: "正文。" });
+    if (!page.saved) throw new Error("保存失败");
+    const remove = () => deleteDocument(db, OWNER, page.documentId);
+    expectError(remove, "conflict", /关于页.*撤回/);
+    submitChangeSet(db, agent, cs.id);
+    expectError(remove, "conflict", /关于页.*撤回/);
+    decideChangeSet(db, OWNER, cs.id, "reject");
+    expectError(remove, "conflict", /关于页.*撤回/);
+    withdrawChangeSet(db, agent, cs.id);
+    remove();
+    expect(listDocuments(db)).toEqual([]);
+  });
+
+  it("只删除目标文档的所有版本、引用和批注，保留同批文章、知识块和选题历史", () => {
+    const topic = createTopic(db, OWNER, { title: "同一个选题" });
+    const { changeSet } = claimTopic(db, agent, topic.id);
+    const changeSetId = changeSet.id;
+    const block = createBlock(db, agent, { changeSetId, type: "opinion", title: "观点", body: "我的看法。" });
+    if (!block.created) throw new Error("无法创建知识块");
+    const body = `正文里引用 :cite[观点]{b=${block.blockId}}。`;
+    const article = saveDocument(db, agent, { changeSetId, kind: "article", slug: "post", title: "删除", body });
+    const kept = saveDocument(db, agent, { changeSetId, kind: "article", slug: "kept", title: "保留", body });
+    if (!article.saved || !kept.saved) throw new Error("保存失败");
+    submitChangeSet(db, agent, changeSetId);
+    addComment(db, OWNER, { changeSetId, targetType: "document", targetRevisionId: article.revisionId, body: "文档批注" });
+    addComment(db, OWNER, { changeSetId, targetType: "block", targetRevisionId: block.revisionId, body: "知识块批注" });
+    decideChangeSet(db, OWNER, changeSetId, "approve");
+    const documentId = article.documentId;
+    expect(editDocumentAsOwner(db, OWNER, { documentId, title: "第二版", body }).saved).toBe(true);
+    setDocumentPublished(db, OWNER, documentId, false);
+    expect(db.select().from(refs).all()).toHaveLength(3);
+    deleteDocument(db, OWNER, documentId);
+    expect(listDocuments(db).map((d) => d.id)).toEqual([kept.documentId]);
+    expect(db.select().from(documentRevisions).all().map((r) => r.id)).toEqual([kept.revisionId]);
+    expect(db.select().from(refs).all().map((r) => r.documentRevisionId)).toEqual([kept.revisionId]);
+    expect(listComments(db, changeSetId).map((c) => c.body)).toEqual(["知识块批注"]);
+    expect(getBlockView(db, block.blockId)?.revisionId).toBe(block.revisionId);
+    expect(listTopics(db)[0]).toMatchObject({ id: topic.id, status: "done", changeSetId });
+    expect(findChangeSet(db, changeSetId).topicId).toBe(topic.id);
+  });
+
+  it("删除最后一步失败时，已经清理的版本也会回滚", () => {
+    const documentId = publishedArticle();
+    setDocumentPublished(db, OWNER, documentId, false);
+    db.$client.exec("CREATE TEMP TRIGGER fail_delete BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, '删除失败'); END");
+    expect(() => deleteDocument(db, OWNER, documentId)).toThrow(/删除失败/);
+    expect(listDocuments(db)).toMatchObject([{ id: documentId, title: "文章", revNo: 1, status: "unpublished" }]);
+  });
+
+  it("从 MCP 调用时记录调用者和成败，上下线成功后才刷新前台", async () => {
+    const onPublicChange = vi.fn();
+    const server = createMcpServer(db, agent, { onPublicChange });
+    const client = new Client({ name: "测试", version: "1" });
+    const [local, remote] = InMemoryTransport.createLinkedPair();
+    await server.connect(remote);
+    await client.connect(local);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.find((t) => t.name === "delete_document")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+      const topicId = createTopic(db, agent, { title: "候选" }).id;
+      const documentId = publishedArticle();
+      const offline = { name: "set_document_published", arguments: { documentId, published: false } };
+      expect((await client.callTool(offline)).isError).toBe(true);
+      expect(onPublicChange).not.toHaveBeenCalled();
+      setAgentCanPublish(db, OWNER, agent.id, true);
+      setAgentCanDelete(db, OWNER, agent.id, true);
+      await client.callTool({ name: "decide_topic", arguments: { topicId, decision: "accept" } });
+      expect(listTopics(db)[0].status).toBe("accepted");
+      await client.callTool(offline);
+      expect(onPublicChange).toHaveBeenCalledTimes(1);
+      await client.callTool({ name: "delete_document", arguments: { documentId } });
+      expect(listDocuments(db)).toEqual([]);
+      expect(db.select().from(agentCalls).all()).toMatchObject([
+        { agentId: agent.id, tool: "set_document_published", ok: false },
+        { agentId: agent.id, tool: "decide_topic", ok: true },
+        { agentId: agent.id, tool: "set_document_published", ok: true },
+        { agentId: agent.id, tool: "delete_document", ok: true },
+      ]);
+    } finally {
+      await client.close();
+    }
   });
 });
 

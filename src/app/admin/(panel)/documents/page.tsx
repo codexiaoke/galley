@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getDb } from "@/core/db/client";
 import { listDocuments } from "@/core/services/documents";
-import { setDocumentStatus } from "../../actions";
+import { removeDocument, setDocumentStatus } from "../../actions";
 import { requireOwner } from "../../auth";
 import { ModalForm } from "../../modal";
 import { Badge, buttonClass, Card, EmptyState, formatDay, LetterTile, PageHeader, PageSkeleton, PrimaryCell, ROW_LINK, RowActions, Table, toneFor, type Tone } from "../../ui";
@@ -120,6 +120,20 @@ async function Documents() {
                       <Link href="/admin" className={ROW_LINK}>
                         去看板审阅
                       </Link>
+                    )}
+                    {doc.status !== "published" && (
+                      <ModalForm
+                        triggerLabel="删除"
+                        triggerVariant="linkDanger"
+                        title={`删除「${doc.title}」？`}
+                        action={removeDocument}
+                        hidden={{ id: doc.id }}
+                        submitLabel="删除"
+                        submitVariant="danger"
+                        successMessage="已删除"
+                      >
+                        <p>全部版本和文档批注会一起删除，引用的知识块会保留。删除后无法恢复，只能从备份找回。</p>
+                      </ModalForm>
                     )}
                   </RowActions>
                 </td>

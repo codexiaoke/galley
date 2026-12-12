@@ -41,11 +41,10 @@ export const agents = sqliteTable("agents", {
   disabled: integer("disabled", { mode: "boolean" }).notNull().default(false),
   /** 站长对这个 Agent 关掉的工具名。空表示全部可用。有哪些工具见 core/tools.ts */
   disabledTools: text("disabled_tools", { mode: "json" }).$type<string[]>().notNull().default([]),
-  /**
-   * 这个 Agent 可以直接让内容上线，不用等站长批准。默认关。
-   * 打开的是你自己在旁边盯着的那个（比如电脑上的 Claude Code）；定时自己跑的仍然该让它等审阅。
-   */
+  /** 直接上线自己的变更集、决定选题、上线或下线文章和页面。 */
   canPublish: integer("can_publish", { mode: "boolean" }).notNull().default(false),
+  /** 永久删除未上线或已下线的文章和页面，独立于直接上线权限。 */
+  canDelete: integer("can_delete", { mode: "boolean" }).notNull().default(false),
   lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }),
   createdAt: createdAt(),
 });
@@ -159,7 +158,7 @@ export const materials = sqliteTable(
 );
 
 /**
- * 选题：一个待写的题目。Agent 提出的是候选，站长采纳后才进入可写的队列；站长自己加的直接可写。
+ * 选题：一个待写的题目。Agent 提出的是候选，采纳后才进入可写的队列；站长自己加的直接可写。
  * priority 越大越先写。
  */
 export const topics = sqliteTable(

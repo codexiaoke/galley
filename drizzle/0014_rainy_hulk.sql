@@ -1,0 +1,1 @@
+ALTER TABLE `agents` ADD `can_delete` integer DEFAULT false NOT NULL;
