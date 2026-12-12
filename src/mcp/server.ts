@@ -56,7 +56,7 @@ export const registeredTools = (server: McpServer): string[] => REGISTERED.get(s
 const INSTRUCTIONS = [
   "这是 Galley 博客的运营接口。你负责准备内容，站长负责审阅和批准。publish_change_set 直接上线必须由站长单独授权；未获授权或工具未开放时，用 submit_change_set 提交等审阅。",
   "开始工作前，先调用 get_skill 读取 overview 技能，再调用 get_next_tasks 查看待办。",
-  "技能按任务分开：写文章读 writing，动正文读 markup，建或改知识块读 knowledge，处理素材读 materials。用到哪个读哪个。",
+  "技能按任务分开：写文章先读 voice 再读 writing，动正文读 markup，建或改知识块读 knowledge，处理素材读 materials。用到哪个读哪个。",
 ].join("\n");
 
 const sourceShape = z.object({

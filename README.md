@@ -100,7 +100,7 @@ part is optional; day to day, talking to your agent is the whole workflow.
 - MCP tools with per-agent access keys, call logs and switches for optional tools.
 - Agents can upload their own images, within limits: bytes only (never a URL to fetch), format checked by
   content, and a cap on how many unused images one agent may leave behind.
-- Skills served on demand for overview, writing, markup, knowledge blocks and materials, with version
+- Skills served on demand for overview, the site's own voice, writing, markup, knowledge blocks and materials, with version
   history for owner edits.
 
 **Articles that do more than hold text**
