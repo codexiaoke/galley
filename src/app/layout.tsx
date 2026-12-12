@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Geist_Mono } from "next/font/google";
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import { baseUrl } from "./base-url";
 import { loadSite } from "./site";
 
 const geistMono = Geist_Mono({
@@ -18,8 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     description: site.description || `${site.name}的个人博客`,
     // 让浏览器和阅读器能自动发现订阅源。
     alternates: { types: { "application/rss+xml": [{ url: "/feed.xml", title: site.name }] } },
-    // 分享卡片（opengraph-image）的网址要写成完整的，填了网站地址时以它开头
-    metadataBase: site.url ? new URL(site.url) : undefined,
+    metadataBase: baseUrl({ headers: await headers() }, site) || undefined,
     openGraph: { siteName: site.name, type: "website", locale: "zh_CN" },
     twitter: { card: "summary_large_image" },
   };

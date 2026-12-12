@@ -118,8 +118,8 @@ export function cardSvg(content: CardContent): string {
 export function renderCard(content: CardContent): Buffer {
   const resvg = new Resvg(cardSvg(content), {
     fitTo: { mode: "width", value: CARD.width },
-    // 用系统里装好的字体；找不到某个字时 resvg 会按上面列的顺序往后找
-    font: { loadSystemFonts: true },
+    // 精简版 Debian 里 resvg 扫描系统字体时找不到 Dockerfile 安装的 Noto CJK。
+    font: { loadSystemFonts: true, fontDirs: ["/usr/share/fonts/opentype/noto"] },
   });
   return resvg.render().asPng();
 }
