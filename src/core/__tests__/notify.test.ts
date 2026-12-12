@@ -30,10 +30,13 @@ beforeEach(() => {
   agent = authenticateAgent(db, createAgent(db, OWNER, "Codex").token)!;
   sent = [];
   // 很长的等待：测试里由 flush 手动发出，不依赖计时。
-  notifier = startNotifications(db, async (mail) => void sent.push(mail), { delayMs: 60_000 });
+  notifier = startNotifications(() => db, async (mail) => void sent.push(mail), { delayMs: 60_000 });
 });
 
-afterEach(() => notifier.stop());
+afterEach(() => {
+  notifier.stop();
+  db.$client.close();
+});
 
 describe("邮件通知", () => {
   it("一段时间里的待审和留言合成一封邮件", async () => {
@@ -71,12 +74,24 @@ describe("邮件通知", () => {
 
   it("发送失败不影响提交本身", async () => {
     notifier.stop();
-    notifier = startNotifications(db, async () => {
+    notifier = startNotifications(() => db, async () => {
       throw new Error("SMTP 连不上");
     });
     const id = submitArticle("still-works");
     await notifier.flush();
     expect(db.$client.prepare("select status from change_sets where id = ?").get(id)).toEqual({ status: "in_review" });
+  });
+
+  it("数据库连接关闭并重开后，仍能通知新留言", async () => {
+    db.$client.close();
+    db = openDb(":memory:");
+    updateSiteSettings(db, OWNER, { name: "恢复后的站名" });
+    submitMessage(db, { body: "换库后的留言", fingerprint: "after" });
+    await notifier.flush();
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toBe("[恢复后的站名] 1 条新留言");
+    expect(sent[0].text).toContain("换库后的留言");
   });
 
   it("没填网站地址时，邮件里提醒去填", () => {

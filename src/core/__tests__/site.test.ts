@@ -2,8 +2,8 @@ import { prepareBody } from "../prepare";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OWNER, type Actor } from "../actor";
 import { backupDue, backupsDir, KEEP, listStoredBackups, storedBackupPath, writeAutoBackup } from "../auto-backup";
 import { createBackup, exportContent, restoreBackup } from "../backup";
@@ -227,6 +227,94 @@ describe("备份与恢复", () => {
     expectError(() => restoreBackup(agent, archive), "forbidden");
     expect(getPublishedDocument(getDb(), "safe")).toBeDefined();
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("before-restore") || name.startsWith(".restore"))).toEqual([]);
+  });
+
+  it("媒体文件缺失时，拒绝生成备份，并保留之前的自动备份", () => {
+    const first = writeAutoBackup(db);
+    const image = saveMedia(db, OWNER, { bytes: PNG });
+    fs.unlinkSync(path.join(dir, "media", image.name));
+
+    expectError(() => writeAutoBackup(db), "conflict", new RegExp(image.name));
+    const file = storedBackupPath(first)!;
+    expect(unpackTar(gunzipSync(fs.readFileSync(file))).map((entry) => entry.name)).toEqual(["manifest.json", "galley.db"]);
+    expect(listStoredBackups().map(({ name }) => name)).toEqual([first]);
+  });
+
+  it("拒绝数据库中登记的媒体未打包的备份", () => {
+    const image = saveMedia(db, OWNER, { bytes: PNG });
+    const { archive } = createBackup(db, OWNER);
+    const entries = unpackTar(gunzipSync(archive));
+    const manifest = entries.find((entry) => entry.name === "manifest.json")!;
+    manifest.data = Buffer.from(JSON.stringify({ ...JSON.parse(manifest.data.toString("utf8")), media: 0 }));
+    const incomplete = gzipSync(packTar(entries.filter((entry) => entry.name !== `media/${image.name}`)));
+    publish("keep-current", "只存在于当前数据库里的文章。");
+
+    expectError(() => restoreBackup(OWNER, incomplete), "invalid", new RegExp(image.name));
+    expect(getPublishedDocument(getDb(), "keep-current")).toBeDefined();
+    expect(fs.existsSync(path.join(dir, "media", image.name))).toBe(true);
+  });
+
+  it("切换媒体失败时换回原数据库和媒体，之后仍能重试恢复", () => {
+    const archivedImage = saveMedia(db, OWNER, { bytes: PNG });
+    const { archive } = createBackup(db, OWNER);
+    const currentImage = saveMedia(db, OWNER, { bytes: PNG });
+    publish("keep-current", "只存在于当前数据库里的文章。");
+    const rename = fs.renameSync;
+    const failure = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      const sourceDir = path.dirname(String(from));
+      if (to === path.join(dir, "media") && path.dirname(sourceDir) === dir && path.basename(sourceDir).startsWith(".restore-")) {
+        throw new Error("模拟无法切换媒体目录");
+      }
+      rename(from, to);
+    });
+    try {
+      expectError(() => restoreBackup(OWNER, archive), "conflict", /退回恢复前的数据/);
+    } finally {
+      failure.mockRestore();
+    }
+    expect(getPublishedDocument(getDb(), "keep-current")).toBeDefined();
+    expect(fs.existsSync(path.join(dir, "media", currentImage.name))).toBe(true);
+
+    const { previousDataDir } = restoreBackup(OWNER, archive);
+    expect(getPublishedDocument(getDb(), "keep-current")).toBeUndefined();
+    expect(fs.existsSync(path.join(dir, "media", archivedImage.name))).toBe(true);
+    expect(fs.existsSync(path.join(previousDataDir, "media", currentImage.name))).toBe(true);
+  });
+
+  it("磁盘故障阻止回退时保留现场和原数据", () => {
+    const { archive } = createBackup(db, OWNER);
+    const image = saveMedia(db, OWNER, { bytes: PNG });
+    const rename = fs.renameSync;
+    const failure = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (to === path.join(dir, "media")) throw new Error("模拟媒体目录不可写");
+      rename(from, to);
+    });
+    try {
+      expectError(() => restoreBackup(OWNER, archive), "conflict", /未能自动回退.*before-restore-/);
+    } finally {
+      failure.mockRestore();
+    }
+    const staging = fs.readdirSync(dir).find((name) => name.startsWith(".restore-"))!;
+    const saved = fs.readdirSync(path.join(dir, staging)).find((name) => name.startsWith("before-restore-"))!;
+    expect(fs.existsSync(path.join(dir, staging, saved, "galley.db"))).toBe(true);
+    expect(fs.existsSync(path.join(dir, staging, saved, "media", image.name))).toBe(true);
+  });
+
+  it("切换完成后，清理临时目录失败仍如实报告恢复成功", () => {
+    const { archive } = createBackup(db, OWNER);
+    publish("added-later", "只存在于当前数据库里的文章。");
+    const remove = fs.rmSync;
+    const failure = vi.spyOn(fs, "rmSync").mockImplementation((target, options) => {
+      if (path.basename(String(target)).startsWith(".restore-")) throw new Error("模拟无法清理恢复临时目录");
+      remove(target, options);
+    });
+    try {
+      const { previousDataDir } = restoreBackup(OWNER, archive);
+      expect(fs.existsSync(path.join(previousDataDir, "galley.db"))).toBe(true);
+      expect(getPublishedDocument(getDb(), "added-later")).toBeUndefined();
+    } finally {
+      failure.mockRestore();
+    }
   });
 
   it("只有站长可以备份和导出", () => {

@@ -3,6 +3,7 @@ import { OWNER } from "@/core/actor";
 import { storedBackupPath } from "@/core/auto-backup";
 import { createBackup } from "@/core/backup";
 import { getDb } from "@/core/db/client";
+import { GalleyError } from "@/core/errors";
 import { isOwner } from "../../auth";
 
 const download = (filename: string, archive: Buffer) =>
@@ -27,6 +28,11 @@ export async function GET(request: Request) {
     if (!file) return new Response("没有这份备份。", { status: 404 });
     return download(name, fs.readFileSync(file));
   }
-  const { filename, archive } = createBackup(getDb(), OWNER);
-  return download(filename, archive);
+  try {
+    const { filename, archive } = createBackup(getDb(), OWNER);
+    return download(filename, archive);
+  } catch (error) {
+    if (error instanceof GalleyError && error.code === "conflict") return new Response(error.message, { status: 409 });
+    throw error;
+  }
 }

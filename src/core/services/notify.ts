@@ -29,9 +29,9 @@ export function smtpSender(config: MailConfig): SendMail {
  * 按发信那一刻的配置发信。站长在后台改了邮件设置之后不用重启，下一封就用新的配置；
  * 没有配置时什么都不做。
  */
-export function configuredSender(db: Db): SendMail {
+export function configuredSender(getDb: () => Db): SendMail {
   return async (mail) => {
-    const config = resolveMailConfig(db);
+    const config = resolveMailConfig(getDb());
     if (config) await smtpSender(config)(mail);
   };
 }
@@ -72,7 +72,7 @@ export function composeMail(events: GalleyEvent[], site: { name: string; url: st
  * 开始监听站点的事件，攒够一段时间后发一封邮件。返回一个函数，调用它停止监听。
  * 发送失败只记在日志里，不重试：通知是锦上添花，后台的看板上始终能看到全部待办。
  */
-export function startNotifications(db: Db, send: SendMail, options: { delayMs?: number } = {}) {
+export function startNotifications(getDb: () => Db, send: SendMail, options: { delayMs?: number } = {}) {
   const delay = options.delayMs ?? 3 * 60 * 1000;
   let pending: GalleyEvent[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,7 +83,7 @@ export function startNotifications(db: Db, send: SendMail, options: { delayMs?: 
     pending = [];
     if (events.length === 0) return;
     try {
-      const site = getSiteSettings(db);
+      const site = getSiteSettings(getDb());
       await send(composeMail(events, site));
     } catch (e) {
       console.error("[galley] 通知邮件没有发出去", e);
@@ -91,7 +91,7 @@ export function startNotifications(db: Db, send: SendMail, options: { delayMs?: 
   };
 
   const stop = onEvent((event) => {
-    const settings = getSiteSettings(db);
+    const settings = getSiteSettings(getDb());
     if (event.type === "review_requested" && settings.notifyReview !== "on") return;
     if (event.type === "message_received" && settings.notifyMessages !== "on") return;
     pending.push(event);

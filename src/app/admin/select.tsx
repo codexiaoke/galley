@@ -15,6 +15,8 @@ export function Select({
   name,
   options,
   defaultValue = "",
+  value: controlledValue,
+  onValueChange,
   placeholder = "请选择",
   className = "",
   submitOnChange = false,
@@ -23,6 +25,8 @@ export function Select({
   name: string;
   options: SelectOption[];
   defaultValue?: string;
+  value?: string;
+  onValueChange?: (value: string) => void;
   placeholder?: string;
   /** 用来控制宽度，例如 w-36 */
   className?: string;
@@ -30,7 +34,8 @@ export function Select({
   submitOnChange?: boolean;
   ariaLabel?: string;
 }) {
-  const [value, setValue] = useState(defaultValue);
+  const [localValue, setValue] = useState(defaultValue);
+  const value = controlledValue ?? localValue;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -49,7 +54,8 @@ export function Select({
   const choose = (index: number) => {
     const option = options[index];
     if (!option) return;
-    setValue(option.value);
+    if (controlledValue === undefined) setValue(option.value);
+    onValueChange?.(option.value);
     setOpen(false);
     if (submitOnChange && option.value !== value && inputRef.current) {
       // 状态更新要等下一次渲染才会写进输入框，这里先直接写入，保证提交的是新选的值。

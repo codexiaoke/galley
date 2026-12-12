@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     revalidateTag(PUBLIC_CONTENT_TAG, "max");
     return Response.json({ ok: true, manifest, previousDataDir });
   } catch (e) {
-    if (e instanceof GalleyError) return Response.json({ error: e.message }, { status: 400 });
+    if (e instanceof GalleyError) return Response.json({ error: e.message }, { status: e.code === "conflict" ? 409 : 400 });
     throw e;
   }
 }

@@ -60,6 +60,7 @@ function DialogFrame({
       }}
       // 按 Esc 时浏览器会直接关掉，这里拦下来，改走带动画的关闭。
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}

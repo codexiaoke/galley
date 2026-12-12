@@ -8,9 +8,9 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { configuredSender, startNotifications } = await import("./core/services/notify");
   const { getDb } = await import("./core/db/client");
-  const db = getDb();
-  startNotifications(db, configuredSender(db));
   const { startAutoBackup } = await import("./core/auto-backup");
-  // 传函数而不是连接本身：恢复备份时会关掉旧连接，之后要用新的。
+  getDb();
+  // 恢复备份会关闭旧连接，后台任务每次工作时都取当前连接。
+  startNotifications(getDb, configuredSender(getDb));
   startAutoBackup(getDb);
 }

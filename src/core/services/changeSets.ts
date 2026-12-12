@@ -304,15 +304,22 @@ function approve(db: Db, cs: ChangeSet, note: string | undefined, now: Date, wit
         .run();
     }
 
-    tx.update(changeSets)
-      .set({ status: "approved", decisionNote: note?.trim() || null, decidedAt: now, publishedWithoutReview: withoutReview })
+    const changeSet = tx.update(changeSets)
+      .set({
+        status: "approved",
+        submittedAt: cs.status === "in_review" ? cs.submittedAt : now,
+        decisionNote: note?.trim() || null,
+        decidedAt: now,
+        publishedWithoutReview: withoutReview,
+      })
       .where(eq(changeSets.id, id))
-      .run();
+      .returning()
+      .get();
     // 为某个选题开的变更集批准后，这个选题就写完了。
     tx.update(topics).set({ status: "done" }).where(eq(topics.changeSetId, id)).run();
 
     return {
-      changeSet: { ...cs, status: "approved" as const },
+      changeSet,
       affected: {
         slugs: documentItems.map((d) => d.document.slug),
         blockIds: blockItems.map((b) => b.block.id),
@@ -340,11 +347,7 @@ export function publishChangeSet(db: Db, actor: Actor, id: string, note?: string
   assertOwnership(actor, cs);
   if (!ACTIVE.includes(cs.status)) throw conflict(`变更集 ${id} 已经结束（${cs.status}），不能上线。`);
   assertReadyToSubmit(db, cs);
-  const now = new Date();
-  if (cs.status !== "in_review") {
-    db.update(changeSets).set({ status: "in_review", submittedAt: now, decisionNote: null }).where(eq(changeSets.id, id)).run();
-  }
-  return approve(db, { ...cs, status: "in_review" }, note, now, true);
+  return approve(db, cs, note, new Date(), true);
 }
 
 /** 在事务里抛出它，放弃这次直接修改，并把结果带到事务外面。 */

@@ -4,7 +4,8 @@ import { openDb, type Db } from "../db/client";
 import { GalleyError } from "../errors";
 import { authenticateAgent, createAgent, disabledToolsOf, listAgents, setAgentCanPublish, setAgentDisabledTools } from "../services/agents";
 import { findChangeSet, openChangeSet, publishChangeSet } from "../services/changeSets";
-import { createBlock } from "../services/blocks";
+import { createBlock, setBlockVisibility } from "../services/blocks";
+import { getPublishedDocument, saveDocument } from "../services/documents";
 import { listOperationLog } from "../services/oplog";
 import {
   getDefaultSkill,
@@ -192,5 +193,24 @@ describe("直接上线", () => {
     const empty = openChangeSet(db, agent, { kind: "knowledge", title: "空的" });
     expectError(() => publishChangeSet(db, agent, empty.id), "invalid", /还没有任何内容/);
     expectError(() => setAgentCanPublish(db, agent, agent.id, true), "forbidden");
+  });
+
+  it("发布时引用校验失败，仍可修改原草稿并重新发布", () => {
+    setAgentCanPublish(db, OWNER, agent.id, true);
+    const cs = openChangeSet(db, agent, { kind: "article", title: "临时文章" });
+    const block = createBlock(db, agent, { changeSetId: cs.id, type: "opinion", title: "观点", body: "观点内容。" });
+    if (!block.created) throw new Error("无法创建知识块");
+    const draft = saveDocument(db, agent, { changeSetId: cs.id, kind: "article", slug: "draft", title: "临时文章", body: `这是 :cite[观点]{b=${block.blockId}}。` });
+    if (!draft.saved) throw new Error("无法保存草稿");
+    setBlockVisibility(db, OWNER, block.blockId, "private");
+
+    expectError(() => publishChangeSet(db, agent, cs.id), "invalid", /私密知识块/);
+    expect(findChangeSet(db, cs.id)).toMatchObject({ status: "open", submittedAt: null, decidedAt: null });
+    expect(getPublishedDocument(db, "draft")).toBeUndefined();
+
+    expect(saveDocument(db, agent, { changeSetId: cs.id, documentId: draft.documentId, title: "临时文章", body: "已移除引用。" }).saved).toBe(true);
+    const { changeSet } = publishChangeSet(db, agent, cs.id);
+    expect(changeSet).toMatchObject({ status: "approved", submittedAt: expect.any(Date), publishedWithoutReview: true });
+    expect(getPublishedDocument(db, "draft")?.body).toBe("已移除引用。");
   });
 });

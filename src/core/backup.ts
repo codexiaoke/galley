@@ -5,8 +5,8 @@ import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Actor } from "./actor";
 import { closeDb, dataDir, dbFile, type Db } from "./db/client";
-import { blockRevisions, blocks, categories, documentRevisions, documents, media } from "./db/schema";
-import { forbidden, invalid } from "./errors";
+import { blockRevisions, blocks, categories, documentRevisions, documents } from "./db/schema";
+import { conflict, forbidden, invalid } from "./errors";
 import { newId } from "./ids";
 import { mediaDir } from "./services/media";
 import { packTar, unpackTar, type TarEntry } from "./tar";
@@ -23,7 +23,9 @@ const FORMAT = 1;
 
 type Manifest = { app: "galley"; format: number; createdAt: string; documents: number; blocks: number; media: number };
 
-const count = (db: Db, table: typeof documents | typeof blocks | typeof media) => db.select({ id: table.id }).from(table).all().length;
+function mediaNames(db: Database.Database): string[] {
+  return db.prepare<[], string>("select name from media").pluck().all();
+}
 
 export function createBackup(db: Db, actor: Actor): { filename: string; archive: Buffer } {
   if (actor.kind !== "owner") throw forbidden("只有站长可以备份站点。");
@@ -32,20 +34,33 @@ export function createBackup(db: Db, actor: Actor): { filename: string; archive:
   const snapshot = path.join(dataDir(), `.backup-${newId()}.db`);
   try {
     db.$client.prepare("VACUUM INTO ?").run(snapshot);
+    const snapshotDb = new Database(snapshot, { readonly: true });
+    let names: string[];
+    let totals: Pick<Manifest, "documents" | "blocks">;
+    try {
+      names = mediaNames(snapshotDb);
+      totals = snapshotDb.prepare<[], typeof totals>(
+        "select (select count(*) from documents) as documents, (select count(*) from blocks) as blocks",
+      ).get()!;
+    } finally {
+      snapshotDb.close();
+    }
     const now = new Date();
-    const images = db.select({ name: media.name }).from(media).all();
     const entries: TarEntry[] = [{ name: "galley.db", data: fs.readFileSync(snapshot) }];
-    for (const { name } of images) {
-      const file = path.join(mediaDir(), name);
-      if (fs.existsSync(file)) entries.push({ name: `media/${name}`, data: fs.readFileSync(file) });
+    for (const name of names) {
+      try {
+        entries.push({ name: `media/${name}`, data: fs.readFileSync(path.join(mediaDir(), name)) });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        throw conflict(`媒体库缺少文件「${name}」，备份未生成。请恢复该文件或清理失效的媒体记录后重试。`);
+      }
     }
     const manifest: Manifest = {
       app: "galley",
       format: FORMAT,
       createdAt: now.toISOString(),
-      documents: count(db, documents),
-      blocks: count(db, blocks),
-      media: entries.length - 1,
+      ...totals,
+      media: names.length,
     };
     entries.unshift({ name: "manifest.json", data: Buffer.from(JSON.stringify(manifest, null, 2)) });
     const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
@@ -93,38 +108,68 @@ export function restoreBackup(actor: Actor, archive: Buffer): { manifest: Manife
 
   const root = dataDir();
   fs.mkdirSync(root, { recursive: true });
-  const staging = path.join(root, `.restore-${newId()}`);
-  fs.mkdirSync(path.join(staging, "media"), { recursive: true });
+  const staging = fs.mkdtempSync(path.join(root, ".restore-"));
+  let preserveStaging = false;
   try {
     fs.writeFileSync(path.join(staging, "galley.db"), database);
-    for (const image of images) fs.writeFileSync(path.join(staging, image.name), image.data);
 
-    // 打开看一眼：是不是完好的数据库，里面是不是我们的表。
+    // 数据库和媒体清单都要验证通过，才能替换当前数据。
     const check = new Database(path.join(staging, "galley.db"), { readonly: true });
     try {
       const integrity = check.pragma("integrity_check", { simple: true });
-      const hasTables = check.prepare("select count(*) as n from sqlite_master where type = 'table' and name in ('documents', 'blocks', 'change_sets')").get() as { n: number };
-      if (integrity !== "ok" || hasTables.n !== 3) throw invalid("备份里的数据库已损坏，没有恢复。现有的数据没有被改动。");
+      const hasTables = check.prepare<[], number>("select count(*) from sqlite_master where type = 'table' and name in ('documents', 'blocks', 'change_sets', 'media')").pluck().get();
+      if (integrity !== "ok" || hasTables !== 4) throw invalid("备份里的数据库已损坏，没有恢复。现有的数据没有被改动。");
+      const packed = new Set(images.map((image) => image.name));
+      const missing = mediaNames(check).find((name) => !packed.has(`media/${name}`));
+      if (missing) throw invalid(`备份缺少文件「${missing}」。请选择一份完整的备份。`);
     } finally {
       check.close();
     }
+    fs.mkdirSync(path.join(staging, "media"));
+    for (const image of images) fs.writeFileSync(path.join(staging, image.name), image.data);
 
-    // 到这里才动现有的数据：关闭连接，把旧文件挪走，把新文件放进来。
-    closeDb();
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-    const previous = path.join(root, `before-restore-${stamp}`);
-    fs.mkdirSync(previous, { recursive: true });
-    for (const name of ["galley.db", "galley.db-wal", "galley.db-shm", "media"]) {
-      // 数据目录是运行时才知道的（GALLEY_DATA_DIR）。不加 turbopackIgnore，构建时会以为这里可能读项目里的任何文件，
-      // 把整个项目（源码、文档、脚本）都打进运行镜像。
-      const from = path.join(/*turbopackIgnore: true*/ root, name);
-      if (fs.existsSync(/*turbopackIgnore: true*/ from)) fs.renameSync(from, path.join(previous, name));
+    const previousName = `before-restore-${stamp}-${newId()}`;
+    const previous = path.join(root, previousName);
+    const saved = path.join(staging, previousName);
+    fs.mkdirSync(saved);
+    closeDb();
+
+    // 只回退已经完成的移动，先撤下新数据，再让旧数据归位。
+    const moved: { from: string; to: string }[] = [];
+    const move = (from: string, to: string) => {
+      fs.renameSync(from, to);
+      moved.push({ from, to });
+    };
+    try {
+      for (const name of ["galley.db", "galley.db-wal", "galley.db-shm", "media"]) {
+        // 数据目录由运行时指定，构建镜像时不跟踪这些路径。
+        const from = path.join(/*turbopackIgnore: true*/ root, name);
+        if (fs.existsSync(/*turbopackIgnore: true*/ from)) move(from, path.join(saved, name));
+      }
+      move(path.join(staging, "galley.db"), dbFile());
+      move(path.join(staging, "media"), mediaDir());
+      fs.renameSync(saved, previous);
+    } catch (error) {
+      console.error("[galley] 切换备份失败", error);
+      try {
+        for (const { from, to } of moved.reverse()) fs.renameSync(to, from);
+      } catch (rollbackError) {
+        preserveStaging = true;
+        console.error("[galley] 回退备份恢复失败", rollbackError);
+        throw conflict(`恢复失败，且未能自动回退。请停止服务并保留整个数据目录。尚未归位的原数据留在「${saved}」。`);
+      }
+      throw conflict("恢复失败，已退回恢复前的数据。请检查服务器数据目录和磁盘状态后重试。");
     }
-    fs.renameSync(path.join(staging, "galley.db"), dbFile());
-    fs.renameSync(path.join(staging, "media"), mediaDir());
     return { manifest, previousDataDir: previous };
   } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+    if (!preserveStaging) {
+      try {
+        fs.rmSync(staging, { recursive: true, force: true });
+      } catch (error) {
+        console.error("[galley] 清理恢复临时目录失败", error);
+      }
+    }
   }
 }
 
